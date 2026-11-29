@@ -434,7 +434,7 @@
     },
     "/v1/securities/{symbol}/sentiment": {
       "get": {
-        "description": "A security's Sentiment Pulse breakdown (S3-02): the share of positive,\nneutral and negative items behind its newest ticker_sentiment reading, for\nnews (weighted by source credibility and age) and social posts (plain).\n\n200 with status \"unavailable\" when the newest tally has no row for it\n(no_reading) or its row has no stored items (no_breakdown); 404 only for an\nunknown ticker.",
+        "description": "A security's Sentiment Pulse (S3-02): its newest ticker_sentiment reading\n(the stored value and its positive, neutral or negative label) and the share\nof positive, neutral and negative items behind it, for news (weighted by\nsource credibility and age) and social posts (plain).\n\n200 with status \"unavailable\" when the newest tally has no row for it\n(no_reading) or its row has no stored items (no_breakdown); 404 only for an\nunknown ticker.",
         "operationId": "get_sentiment_v1_securities__symbol__sentiment_get",
         "parameters": [
           {
@@ -2052,6 +2052,18 @@
           "title": "Api Version",
           "type": "string"
         },
+        "label": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "positive, neutral or negative: the value under the same cutoffs as every item (<= -0.2, >= +0.2); null when value is null",
+          "title": "Label"
+        },
         "min_items": {
           "anyOf": [
             {
@@ -2117,6 +2129,18 @@
           ],
           "description": "The UTC date the reading was tallied",
           "title": "Tallied On"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The current reading as stored, -1 to +1, to 4 places; null when the tally scored nothing",
+          "title": "Value"
         }
       },
       "required": [

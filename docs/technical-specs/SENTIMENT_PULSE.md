@@ -344,3 +344,35 @@ published_at)` and `ticker_sentiment_items.news_article_id`. Decision 117.
 
 **Tests:** backend `tests/test_read_api_sentiment_articles.py`; frontend
 `tests/sentiment-articles.test.mjs`.
+
+## 15. AC 1 headline and AC 4 (approved 2026-11-29)
+
+**Design:** the company's overall reading at the top of the Sentiment Pulse card, above the News /
+Social tabs, because it combines both channels and is the same on both tabs. A label pill in the
+bars' colors ("Positive", "Neutral", "Negative"), the value as a signed reading with two decimals
+("+0.27", "−0.45", "0.00", the same format as the trend's tooltips), and the small grey caption
+"Overall sentiment, −1 to +1". Accessible name: "Overall sentiment: Positive, +0.27". Nothing is
+shown while loading, on error, when the reading is unavailable, or when the tally scored nothing.
+
+**API:** `GET /v1/securities/{symbol}/sentiment` adds two fields to `status: "ok"` bodies, between
+`tallied_on` and `min_items`:
+- `value`: the reading's stored `ticker_sentiment.value`, −1 to +1, to 4 places, served as is.
+- `label`: `labels.label_for(value)`, the same cutoffs every item uses (§5.1, D5).
+Both are `null` when `value` is NULL. `unavailable` bodies are unchanged. No new grant:
+`ticker_sentiment.value` was granted for AC 2 (decision 116). Decision 120.
+
+**AC 4:** met by serving the stored value and never recomputing it from the items or weights.
+The weights version is deliberately **not** served or shown: the team decided users don't need
+it. It stays in `ticker_sentiment.weights_version` for audits.
+
+**Frontend:** `value` and `label` are optional in `SentimentReading` so the card still renders
+against a backend from before the headline (no headline is shown then). The shape guard refuses a
+value outside −1..+1, an unknown label, or one of the pair without the other. `headlineText` in
+`sentimentFormat.ts`; the `Headline` part of `SentimentPulse.tsx`; `.sentiment-headline*` styles.
+
+**Tests:** backend `tests/test_read_api_sentiment.py`: label boundaries (−0.2, −0.1999, 0, 0.1999,
+0.2), a stored value that disagrees with its items is served as stored, a NULL value gives a null
+headline, unavailable bodies carry no headline, and the weights version never appears. Frontend
+`tests/sentiment.test.mjs` (shape guard, accessible text) and `tests/sentiment-pulse.test.mjs`
+(placement above the tabs, same on both tabs, minus sign and colors, hidden states, no weights
+version).

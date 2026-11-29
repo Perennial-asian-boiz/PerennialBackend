@@ -1045,9 +1045,10 @@ def get_price(symbol: str, request: Request) -> Response:
     responses=SCORE_RESPONSES,
 )
 def get_sentiment(symbol: str, request: Request) -> Response:
-    """A security's Sentiment Pulse breakdown (S3-02): the share of positive,
-    neutral and negative items behind its newest ticker_sentiment reading, for
-    news (weighted by source credibility and age) and social posts (plain).
+    """A security's Sentiment Pulse (S3-02): its newest ticker_sentiment reading
+    (the stored value and its positive, neutral or negative label) and the share
+    of positive, neutral and negative items behind it, for news (weighted by
+    source credibility and age) and social posts (plain).
 
     200 with status "unavailable" when the newest tally has no row for it
     (no_reading) or its row has no stored items (no_breakdown); 404 only for an

@@ -10,6 +10,27 @@ reader can see *why*, not that the decision is final.
 
 ---
 
+## Sentiment Pulse headline: the stored value and its label, never the weights version
+
+**Status:** Accepted (team, 2026-11-29)
+**Date:** 2026-11-29 (decision 120, S3-02 AC1 and AC4)
+**Code:** `development/backend/src/api/sentiment.py` (`served`), `GET /v1/securities/{symbol}/sentiment`
+**Spec:** `docs/technical-specs/SENTIMENT_PULSE.md` §15
+
+### Decision
+
+`/v1/securities/{symbol}/sentiment` adds the current reading's headline: `value`, the stored `ticker_sentiment.value` (-1 to +1, to 4 places), and `label`, that value under the same cutoffs every item uses (`labels.label_for`: <= -0.2 negative, >= 0.2 positive, else neutral). Both are `null` when the tally scored nothing. The card shows them above the News / Social tabs.
+
+AC4 is met by serving the value as stored, never recomputing it from the items or the weights. `ticker_sentiment.weights_version` is **not** served or shown, and the API login gets no grant for it.
+
+### Why
+
+- **One labelling rule:** the headline and every bar's item use the same two cutoffs, so "Positive" means the same thing everywhere on the card.
+- **Stored, not derived:** the page shows exactly the number the tally saved, the same one the 30-day trend's last bar shows (decision 116). That's the transparency AC4 asks for.
+- **No weights version:** the team decided users don't need it. It's an internal audit field, and showing it would add noise without helping anyone read the card. It stays in the database for audits, and `test_nothing_the_api_may_not_read_is_served` keeps it out of the response. No grant change is needed: `value` was already granted for the trend.
+
+---
+
 ## The dashboard may show the same licensed daily close
 
 **Status:** Accepted (Bryan, 2026-11-27), for the MVP review audience only
