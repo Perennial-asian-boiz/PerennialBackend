@@ -154,6 +154,8 @@ def test_news_is_weighted_and_social_is_plain(engine, api):  # noqa: F811
         "symbol": "ZZSA",
         "status": "ok",
         "tallied_on": "2026-11-17",
+        "value": 0.1,
+        "label": "neutral",
         "min_items": 3,
         "news": {
             "status": "ok",
@@ -214,6 +216,52 @@ def test_news_whose_weights_all_faded_to_zero_falls_back_to_plain_shares(engine,
     reading(engine, "ZZSZ", [("positive", "0"), ("positive", "0"), ("negative", "0")])
     assert get(api, "ZZSZ").json()["news"]["shares"] == {
         "positive": 0.6667, "neutral": 0.0, "negative": 0.3333}
+
+
+# ── the headline reading (AC 1, AC 4) ────────────────────
+
+
+def _set_value(engine, batch, value):
+    with engine.begin() as conn:
+        conn.execute(
+            text("UPDATE perennial.ticker_sentiment SET value = :v WHERE batch_id = :b"),
+            {"v": value, "b": batch},
+        )
+
+
+@pytest.mark.db
+@pytest.mark.parametrize(
+    ("stored", "value", "label"),
+    [
+        ("-0.2000", -0.2, "negative"),
+        ("-0.1999", -0.1999, "neutral"),
+        ("0.0000", 0.0, "neutral"),
+        ("0.1999", 0.1999, "neutral"),
+        ("0.2000", 0.2, "positive"),
+        ("0.7342", 0.7342, "positive"),
+    ],
+)
+def test_the_headline_is_the_stored_value_with_the_item_cutoffs(
+    engine, api, stored, value, label  # noqa: F811
+):
+    _set_value(engine, reading(engine, "ZZSH", NEWS), stored)
+    body = get(api, "ZZSH").json()
+    assert (body["value"], body["label"]) == (value, label)
+
+
+@pytest.mark.db
+def test_the_headline_is_not_recomputed_from_the_items(engine, api):  # noqa: F811
+    # Every item is negative, but the stored value wins: the page shows what
+    # the tally saved, never a number derived at read time (AC 4).
+    _set_value(engine, reading(engine, "ZZSV", [("negative", "1")] * 3), "0.4500")
+    body = get(api, "ZZSV").json()
+    assert (body["value"], body["label"]) == (0.45, "positive")
+
+
+@pytest.mark.db
+def test_an_unavailable_reading_has_no_headline(engine, api):  # noqa: F811
+    seed_security(engine, "ZZSW")
+    assert "value" not in get(api, "ZZSW").json()
 
 
 # ── which reading ────────────────────────────────────────
@@ -336,5 +384,6 @@ def test_api_md_documents_the_sentiment_route():
         "no_breakdown",
         "min_items",
         "weighted",
+        "label_for",
     ):
         assert term in content, term

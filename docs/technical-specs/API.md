@@ -295,10 +295,11 @@ No licensed price:
 
 ## `GET /v1/securities/{symbol}/sentiment`
 
-A security's Sentiment Pulse breakdown (S3-02 piece 1, `docs/technical-specs/SENTIMENT_PULSE.md`): the share of positive, neutral and negative items behind its current sentiment reading, for news and for social posts. One response holds both channels, so the page switches tabs without another request.
+A security's Sentiment Pulse (S3-02, `docs/technical-specs/SENTIMENT_PULSE.md`): its current sentiment reading (value and label) and the share of positive, neutral and negative items behind it, for news and for social posts. One response holds both channels, so the page switches tabs without another request.
 
 - **Symbol handling and errors:** as `/v1/securities/{symbol}/score`: `404 unknown_security` for an unknown ticker, `422 invalid_request` for an invalid one. `symbol` in the body is the canonical ticker.
 - **Which reading:** the security's row in the newest `ticker_sentiment` batch (only successful tallies store rows), summed from its `ticker_sentiment_items` (0026): every article and post that tally counted, with the label and final weight it used.
+- **Headline (`value`, `label`):** the reading's stored `ticker_sentiment.value` (-1 to +1, to 4 places), served as is and never recomputed from the items, and its label under the same cutoffs as every item (`labels.label_for`: <= -0.2 negative, >= 0.2 positive, else neutral). A reading with items always has a value (`ck_ticker_sentiment_scored_or_empty`: a row that counted nothing has no items, so it is `no_breakdown`), so every `ok` body carries both. The weights version is not served (decision 120).
 - **`news`** shares are `weighted`: a label's share is the sum of its items' weights (source credibility x age decay x relevance) over the sum of all weights. If every weight faded to 0, the shares fall back to plain counts.
 - **`social`** shares are plain: a label's share is its posts' count over the count. Posts are labeled with the article cutoffs (score <= -0.2 negative, >= 0.2 positive, else neutral).
 - **Coverage:** a channel with fewer than `min_items` (3) items has `"status": "not_enough_coverage"` and `"shares": null`; its `counts` are still served. The other channel is judged on its own.
@@ -306,7 +307,8 @@ A security's Sentiment Pulse breakdown (S3-02 piece 1, `docs/technical-specs/SEN
 - **Headers:** `Cache-Control: no-cache` and an `ETag` that changes with the reading; `If-None-Match` with a matching tag returns `304` with no body. The `read` rate-limit bucket.
 
 ```json
-{"api_version": "v1", "symbol": "NVDA", "status": "ok", "tallied_on": "2026-11-17", "min_items": 3,
+{"api_version": "v1", "symbol": "NVDA", "status": "ok", "tallied_on": "2026-11-17",
+ "value": 0.2731, "label": "positive", "min_items": 3,
  "news": {"status": "ok", "weighted": true, "count": 13,
           "first_at": "2026-11-10T14:02:00+00:00", "last_at": "2026-11-17T09:30:00+00:00",
           "counts": {"positive": 8, "neutral": 3, "negative": 2},
@@ -326,6 +328,8 @@ Nothing tallied for the security, or a reading from before 0026:
 | field | type | meaning |
 |---|---|---|
 | `tallied_on` | string | the UTC date the reading was tallied |
+| `value` | number or null | the stored reading, -1 to +1, to 4 places |
+| `label` | string or null | `positive`, `neutral` or `negative` for `value` |
 | `min_items` | number | items a channel needs for `shares` |
 | `status` (channel) | string | `ok` or `not_enough_coverage` |
 | `weighted` | boolean | `true` for news, `false` for social |
@@ -334,7 +338,7 @@ Nothing tallied for the security, or a reading from before 0026:
 | `counts` | object | items per label |
 | `shares` | object or null | each label's share, to 4 places (they sum to 1 within rounding) |
 
-The route reads only `ticker_sentiment(id, batch_id, security_id, tallied_on)` and `ticker_sentiment_items(id, ticker_sentiment_id, kind, label, weight, item_at)`, never a headline, URL, post id or score.
+The route reads only `ticker_sentiment(id, batch_id, security_id, tallied_on, value)` and `ticker_sentiment_items(id, ticker_sentiment_id, kind, label, weight, item_at)`, never a headline, URL, post id or score.
 
 ## `GET /v1/securities/{symbol}/sentiment/trend`
 

@@ -1,4 +1,4 @@
-"""S3-02 piece 1: a security's Sentiment Pulse breakdown, for
+"""S3-02: a security's Sentiment Pulse reading and breakdown, for
 GET /v1/securities/{symbol}/sentiment.
 
 Spec: docs/technical-specs/SENTIMENT_PULSE.md. The current reading is the
@@ -9,6 +9,10 @@ ticker_sentiment_items (0026) are summed per channel:
 * news: the weighted share of each label, sum(weight of the label) / sum(weight),
   with the final weights the tally used (tier x age decay x relevance);
 * social: the plain share of each label, count(label) / count.
+
+The headline reading (AC 1) is the row's stored value, served as is (AC 4: never
+recomputed), with the label the shared item cutoffs give it (labels.label_for).
+The weights version is deliberately not served (decision 120).
 
 A channel with fewer than MIN_COVERAGE_ITEMS items is "not_enough_coverage" and
 has no shares. A security with no row in the newest batch is unavailable
@@ -27,6 +31,7 @@ from sqlalchemy import func, select
 from sqlalchemy.engine import Connection
 
 from src.db import models as m
+from src.services.credibility.labels import label_for
 
 MIN_COVERAGE_ITEMS = 3
 LABELS = ("positive", "neutral", "negative")
@@ -83,6 +88,16 @@ class SentimentResponse(BaseModel):
     )
     tallied_on: str | None = Field(
         default=None, description="The UTC date the reading was tallied"
+    )
+    value: float | None = Field(
+        default=None,
+        description="The current reading as stored, -1 to +1, to 4 places; "
+        "always set when status is ok",
+    )
+    label: str | None = Field(
+        default=None,
+        description="positive, neutral or negative: the value under the same "
+        "cutoffs as every item (<= -0.2, >= +0.2); always set when status is ok",
     )
     min_items: int | None = Field(
         default=None, description="Items a channel needs for shares"
@@ -213,9 +228,12 @@ def served(conn: Connection, security_id: int) -> tuple[dict[str, Any], str]:
     ).all()
     if not items:
         return {"status": "unavailable", "reason": "no_breakdown"}, etag
+    value = None if row.value is None else Decimal(row.value)
     return {
         "status": "ok",
         "tallied_on": row.tallied_on.isoformat(),
+        "value": None if value is None else _round(value),
+        "label": None if value is None else label_for(value),
         "min_items": MIN_COVERAGE_ITEMS,
         "news": _channel([i for i in items if i.kind == "news"], weighted=True),
         "social": _channel([i for i in items if i.kind == "social"], weighted=False),
