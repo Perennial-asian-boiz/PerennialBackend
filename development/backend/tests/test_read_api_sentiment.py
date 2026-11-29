@@ -259,14 +259,6 @@ def test_the_headline_is_not_recomputed_from_the_items(engine, api):  # noqa: F8
 
 
 @pytest.mark.db
-def test_a_reading_that_scored_nothing_has_no_headline(engine, api):  # noqa: F811
-    _set_value(engine, reading(engine, "ZZSK", NEWS), None)
-    body = get(api, "ZZSK").json()
-    assert body["status"] == "ok"
-    assert body["value"] is None and body["label"] is None
-
-
-@pytest.mark.db
 def test_an_unavailable_reading_has_no_headline(engine, api):  # noqa: F811
     seed_security(engine, "ZZSW")
     assert "value" not in get(api, "ZZSW").json()

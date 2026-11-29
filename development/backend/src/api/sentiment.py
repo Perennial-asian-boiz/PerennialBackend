@@ -91,13 +91,13 @@ class SentimentResponse(BaseModel):
     )
     value: float | None = Field(
         default=None,
-        description="The current reading as stored, -1 to +1, to 4 places; null "
-        "when the tally scored nothing",
+        description="The current reading as stored, -1 to +1, to 4 places; "
+        "always set when status is ok",
     )
     label: str | None = Field(
         default=None,
         description="positive, neutral or negative: the value under the same "
-        "cutoffs as every item (<= -0.2, >= +0.2); null when value is null",
+        "cutoffs as every item (<= -0.2, >= +0.2); always set when status is ok",
     )
     min_items: int | None = Field(
         default=None, description="Items a channel needs for shares"

@@ -19,7 +19,7 @@ reader can see *why*, not that the decision is final.
 
 ### Decision
 
-`/v1/securities/{symbol}/sentiment` adds the current reading's headline: `value`, the stored `ticker_sentiment.value` (-1 to +1, to 4 places), and `label`, that value under the same cutoffs every item uses (`labels.label_for`: <= -0.2 negative, >= 0.2 positive, else neutral). Both are `null` when the tally scored nothing. The card shows them above the News / Social tabs.
+`/v1/securities/{symbol}/sentiment` adds the current reading's headline: `value`, the stored `ticker_sentiment.value` (-1 to +1, to 4 places), and `label`, that value under the same cutoffs every item uses (`labels.label_for`: <= -0.2 negative, >= 0.2 positive, else neutral). A reading with items always has a value (`ck_ticker_sentiment_scored_or_empty`: a row that counted nothing has no items, so it is `no_breakdown`), so every `ok` body carries both. The card shows them above the News / Social tabs.
 
 AC4 is met by serving the value as stored, never recomputing it from the items or the weights. `ticker_sentiment.weights_version` is **not** served or shown, and the API login gets no grant for it.
 
