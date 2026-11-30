@@ -81,7 +81,14 @@ One character is sufficient; `%` and `_` are literal, not wildcards.
   alias-only matches; ties use the canonical ticker. Aliases never duplicate rows.
 - Fetch the next page with `offset + limit` when `has_more` is true.
 - **Headers:** `Cache-Control: no-cache`. Existing read rate limits and read-only
-  API transactions apply. No new database grants or migrations are required.
+  API transactions apply. No new database grants are required.
+- **Search indexes (0028):** B-tree `text_pattern_ops` indexes on `lower(symbol)`,
+  `lower(name)`, and `lower(value)` for ticker identifiers. The query searches
+  each expression separately, keeps up to `offset + limit + 1` ticker/name
+  candidates per branch, and only searches aliases if those cannot fill the page.
+  Matching IDs are combined at each company's best priority before paging.
+  Apply migration 0028 before expecting the
+  performance benefit; the endpoint and response shape are unchanged.
 - **Errors:** `422 invalid_request` for invalid parameters, `429 rate_limited`.
 
 ## `GET /v1/securities/{symbol}`

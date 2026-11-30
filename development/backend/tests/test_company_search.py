@@ -47,6 +47,7 @@ def search_api():
             (5, "PCT", "% Literal Percent", None),
             (6, "NONAME", None, None),
             (7, "USCORE", "_ Literal Underscore", None),
+            (8, "SLASH", "/ Literal Slash", None),
             *[(i + 10, f"NN{i:03}", f"New Company {i}", 1) for i in range(60)],
         ]
         conn.execute(
@@ -134,10 +135,106 @@ def test_pagination_covers_every_match_once(search_api):
     ]
 
 
-@pytest.mark.parametrize("query, expected", [("%", "PCT"), ("_", "USCORE")])
+@pytest.mark.parametrize(
+    "query, expected", [("%", "PCT"), ("_", "USCORE"), ("/", "SLASH")]
+)
 def test_like_wildcards_are_literal(search_api, query, expected):
     rows = search_api.get("/v1/securities", params={"q": query}).json()["results"]
     assert [row["symbol"] for row in rows] == [expected]
+
+
+def test_match_priority_and_paging_survive_overlapping_names_and_aliases(search_api):
+    with search_api.app.state.engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO perennial.securities VALUES "
+                "(1000, 'ABC', 'Exact ticker', NULL), "
+                "(1001, 'ABCA', 'ABC ticker and name', NULL), "
+                "(1002, 'ZZNAME', 'aBc Name match', NULL), "
+                "(1003, 'ZZALIAS', 'Alias only', NULL), "
+                "(1004, 'ZZOTHER', 'Not a ticker alias', NULL)"
+            )
+        )
+        conn.execute(
+            text(
+                "INSERT INTO perennial.security_identifiers VALUES "
+                "(1000, 'ticker', 'ABC'), (1001, 'ticker', 'ABC-ALPHA'), "
+                "(1002, 'ticker', 'ABC-NAME1'), (1002, 'ticker', 'ABC-NAME2'), "
+                "(1003, 'ticker', 'ABC-OTHER'), (1004, 'isin', 'ABC-ISIN')"
+            )
+        )
+    first = search_api.get("/v1/securities", params={"q": "aBc", "limit": 2}).json()
+    second = search_api.get(
+        "/v1/securities", params={"q": "aBc", "limit": 2, "offset": 2}
+    ).json()
+    assert [r["symbol"] for r in first["results"]] == ["ABC", "ABCA"]
+    assert [r["symbol"] for r in second["results"]] == ["ZZNAME", "ZZALIAS"]
+    assert first["has_more"] is True and second["has_more"] is False
+
+
+@pytest.mark.parametrize("query", ["%", "_", "/"])
+def test_alias_prefixes_also_escape_wildcards_and_escape_character(search_api, query):
+    with search_api.app.state.engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO perennial.security_identifiers VALUES "
+                "(4, 'ticker', :alias)"
+            ),
+            {"alias": query + "BRK"},
+        )
+    rows = search_api.get("/v1/securities", params={"q": query}).json()["results"]
+    symbols = [r["symbol"] for r in rows]
+    assert "BRK.B" in symbols
+    assert len(symbols) == 2  # one matching company name and one alias
+
+
+@pytest.mark.parametrize("limit, offset", [(1, 0), (2, 3), (10, 0), (10, 10), (10, 40)])
+def test_bounded_candidates_keep_the_globally_best_unique_results(
+    search_api, limit, offset
+):
+    engine = search_api.app.state.engine
+    with engine.begin() as conn:
+        records = [
+            {
+                "id": 2000 + i,
+                "symbol": f"ABC{i:03}" if i % 4 == 0 else f"ZZ{i:03}",
+                "name": f"ABC Company {i}" if i % 3 == 0 else f"Other Company {i}",
+            }
+            for i in range(200)
+        ]
+        conn.execute(
+            text(
+                "INSERT INTO perennial.securities(id, symbol, name) "
+                "VALUES (:id, :symbol, :name)"
+            ),
+            records,
+        )
+        # Many aliases on one company must not crowd other companies out of a page.
+        aliases = [
+            {"id": 2000 + i, "value": f"ABC-{i}-{j}"}
+            for i in range(200)
+            if i % 5 == 0
+            for j in range(20 if i % 40 == 0 else 1)
+        ]
+        conn.execute(
+            text(
+                "INSERT INTO perennial.security_identifiers(security_id, scheme, value) "
+                "VALUES (:id, 'ticker', :value)"
+            ),
+            aliases,
+        )
+        priorities = {}
+        for row in records:
+            symbol, name = row["symbol"], row["name"]
+            if symbol.lower().startswith("abc"):
+                priorities[symbol] = 1
+            elif name.lower().startswith("abc"):
+                priorities[symbol] = 2
+            elif any(a["id"] == row["id"] for a in aliases):
+                priorities[symbol] = 3
+        expected = sorted(priorities, key=lambda symbol: (priorities[symbol], symbol))
+        rows = read._search_securities(conn, "aBc", limit, offset)
+    assert [r["symbol"] for r in rows] == expected[offset : offset + limit + 1]
 
 
 def test_no_match_and_hostile_text_are_empty_not_sql(search_api):

@@ -37,7 +37,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, FastAPI, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, Field, ValidationError
-from sqlalchemy import case, func, or_, select, text
+from sqlalchemy import case, func, literal, select, text, union_all
 from sqlalchemy.engine import Connection, Engine
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
@@ -859,34 +859,63 @@ def _search_securities(
     """Search the catalog, not a publication or a user's sector preferences.
 
     Escape LIKE wildcards so '%' and '_' remain literal search characters.
-    EXISTS matches ticker aliases without duplicating share-class results.
+    Each UNION ALL branch can use its own 0028 prefix index. Bound the higher
+    priority ticker/name candidates to this page, and search lower-priority
+    aliases only if those cannot fill it. An ID beyond a branch's first K
+    candidates already has K better matches, so cannot enter the first K overall.
     Read only columns already granted to perennial_api.
     """
     s, ids, p = m.securities, m.security_identifiers, m.company_profiles
-    alias_match = (
-        select(ids.c.security_id)
-        .where(
-            ids.c.security_id == s.c.id,
+    # Fold both sides in the database (including non-ASCII company names), and
+    # escape user wildcards before adding the one intentional trailing wildcard.
+    escaped = query.replace("/", "//").replace("%", "/%").replace("_", "/_")
+    pattern = func.lower(literal(escaped)) + "%"
+    exact = func.lower(s.c.symbol) == func.lower(literal(query))
+    candidates = offset + limit + 1
+    symbol_matches = (
+        select(s.c.id.label("security_id"), s.c.symbol, literal(1).label("priority"))
+        .where(func.lower(s.c.symbol).like(pattern, escape="/"))
+        .order_by(case((exact, 0), else_=1), s.c.symbol)
+        .limit(candidates)
+        .subquery("symbol_matches")
+    )
+    name_matches = (
+        select(s.c.id.label("security_id"), s.c.symbol, literal(2).label("priority"))
+        .where(func.lower(s.c.name).like(pattern, escape="/"))
+        .order_by(s.c.symbol)
+        .limit(candidates)
+        .subquery("name_matches")
+    )
+    prefix_matches = union_all(
+        select(symbol_matches.c.security_id, symbol_matches.c.priority),
+        select(name_matches.c.security_id, name_matches.c.priority),
+    ).cte("prefix_matches")
+    prefix_count = select(
+        func.count(prefix_matches.c.security_id.distinct())
+    ).scalar_subquery()
+    matches = union_all(
+        select(prefix_matches),
+        select(ids.c.security_id, literal(3).label("priority")).where(
             ids.c.scheme == "ticker",
-            ids.c.value.istartswith(query, autoescape=True),
-        )
-        .exists()
+            func.lower(ids.c.value).like(pattern, escape="/"),
+            prefix_count < candidates,
+        ),
+    ).subquery("search_matches")
+    ranked = (
+        select(matches.c.security_id, func.min(matches.c.priority).label("priority"))
+        .group_by(matches.c.security_id)
+        .subquery("ranked_matches")
     )
     priority = case(
-        (func.lower(s.c.symbol) == query.lower(), 0),
-        (s.c.symbol.istartswith(query, autoescape=True), 1),
-        (s.c.name.istartswith(query, autoescape=True), 2),
-        else_=3,
+        (exact, 0),
+        else_=ranked.c.priority,
     )
     return list(
         conn.execute(
             select(s.c.symbol, s.c.name, p.c.sector)
-            .select_from(s.outerjoin(p, p.c.id == s.c.company_profile_id))
-            .where(
-                or_(
-                    s.c.symbol.istartswith(query, autoescape=True),
-                    s.c.name.istartswith(query, autoescape=True),
-                    alias_match,
+            .select_from(
+                ranked.join(s, s.c.id == ranked.c.security_id).outerjoin(
+                    p, p.c.id == s.c.company_profile_id
                 )
             )
             .order_by(priority, s.c.symbol)
