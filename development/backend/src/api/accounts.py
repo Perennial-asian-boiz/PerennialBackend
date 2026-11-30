@@ -1157,9 +1157,17 @@ def change_password(
 ):
     if payload.new_password == payload.old_password:
         raise HTTPException(400, "New password must differ from your current password.")
-    identity = provider.check_password(user.email, payload.old_password)
+    # S3-07: a wrong current password is a 400 on old_password, never a 401, which
+    # the browser reads as an expired session.
+    wrong = AuthProviderError(400, "invalid_current_password")
+    try:
+        identity = provider.check_password(user.email, payload.old_password)
+    except AuthProviderError as error:
+        raise (
+            wrong if (error.status, error.code) == (401, "unavailable") else error
+        ) from None
     if UUID(identity["id"]) != user.id:
-        raise HTTPException(401, "Invalid current password.")
+        raise wrong
     provider.change_password(user.access_token, payload.new_password)
     revoke(user, engine, provider)
     return {"message": "Password changed successfully"}
