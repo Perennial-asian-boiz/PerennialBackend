@@ -609,7 +609,7 @@ def test_revocation_blocks_access_and_refresh(api, action):
                 headers=headers,
                 json={"old_password": "incorrect", "new_password": "Newpassword123"},
             ).status_code
-            == 401
+            == 400  # S3-07: a wrong current password is not an expired session
         )
         response = client.put(
             "/v1/me/password",

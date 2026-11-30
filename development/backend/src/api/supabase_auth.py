@@ -66,6 +66,9 @@ class AuthProviderError(Exception):
             self.message = "Email verification isn't fully set up yet. Please try again later or contact support."
         elif code == "reauthentication_needed":
             self.message = "Sign in again to change your password."
+        elif code == "invalid_current_password":
+            self.message = "Invalid current password."
+            self.field_errors = {"old_password": self.message}
         elif code == "over_email_send_rate_limit":
             self.message = "We can't send another email to this address yet. Please try again later."
         elif code in {"signup_disabled", "email_provider_disabled"}:

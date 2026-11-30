@@ -471,6 +471,7 @@ Each `/v1/auth` and `/v1/me` route has exactly one limit, checked before the bea
 - **When the budget refuses, or Supabase answers `429`:** login, resend-otp, signup and resend-confirmation answer `429` with `{"detail": "We can't send a code right now. Please try again in a few minutes."}` and `Retry-After: 60`. forgot-password always answers its uniform `200`.
 - **forgot-password** gives the same `200` and body for a registered and an unknown email in every case, including a Supabase outage, an open login for that email (no recovery email is sent over it) and the per-email recovery cap of 5 an hour.
 - **`PUT /v1/me/password`:** when Supabase asks for a fresh sign-in (secure password change), `403` with `{"detail": "Sign in again to change your password.", "code": "reauthentication_needed"}`.
+- **`PUT /v1/me/password` with a wrong current password:** `400` with `{"detail": "Invalid current password.", "code": "invalid_current_password", "field_errors": {"old_password": "Invalid current password."}}` (S3-07). It is never `401`, which the browser treats as an expired session. Nothing changes and the session stays signed in.
 - **Reset sessions** last 15 minutes from the accepted link: after that, reset-password and refresh answer `401` "This reset session has expired. Request a new reset link."
 - **Challenges** live at most 60 minutes, however often a code is resent; past that a resend answers `400` "Verification expired or invalid. Please start again."
 
