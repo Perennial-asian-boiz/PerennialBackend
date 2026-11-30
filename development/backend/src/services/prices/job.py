@@ -11,7 +11,8 @@ its holidays and early closes) the job starts no run and exits 1, since the
 latest price would not be a close.
 
 A ticker Finnhub has no price for is listed under no_quote; one without a usable
-52-week range is stored without it and listed under no_range. A failing ticker
+52-week range, or with a range that cannot be its own (range_fits), is stored
+without it and listed under no_range. A failing ticker
 never stops the run; the batch is then marked incomplete. Every ticker failing
 fails the run.
 """
@@ -19,6 +20,7 @@ fails the run.
 import logging
 import sys
 from datetime import datetime, timezone
+from decimal import Decimal
 from typing import Any
 
 import requests
@@ -31,7 +33,7 @@ from src.ingestion.schemas import DailyPrice
 from src.pipeline.lifecycle import begin_run, heartbeat_worker, source_lock
 from src.services.fundamentals.job import current_universe
 from src.services.news.finnhub import FinnhubError
-from src.services.prices.finnhub import FinnhubPriceClient
+from src.services.prices.finnhub import FinnhubPriceClient, Range
 from src.utils.logger import log_exception
 
 logger = logging.getLogger(__name__)
@@ -39,6 +41,17 @@ logger = logging.getLogger(__name__)
 SOURCE = "daily_prices"
 PROVIDER = "finnhub"
 CURRENCY = "USD"  # Finnhub's free plan quotes US listings only
+RANGE_SLACK = 2  # the close may sit outside the range, but not by this factor
+
+
+def range_fits(span: Range, close: Decimal) -> bool:
+    """False when the 52-week range cannot be this listing's.
+
+    Finnhub's stock/metric answers BRK.B with Class A's range ($698,000 to
+    $894,950) while its quote is Class B's close (about $580). The metric can lag
+    the quote by a day, so a close a little past either end still fits.
+    """
+    return span.low / RANGE_SLACK <= close <= span.high * RANGE_SLACK
 
 
 def collect_prices(client: FinnhubPriceClient, symbols: list[str]) -> CollectionOutcome:
@@ -66,7 +79,7 @@ def collect_prices(client: FinnhubPriceClient, symbols: list[str]) -> Collection
             "price_currency": CURRENCY,
             "provider": PROVIDER,
         }
-        if span is None:
+        if span is None or not range_fits(span, quote.price):
             no_range.append(symbol)
         else:
             record.update(

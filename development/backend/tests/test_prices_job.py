@@ -163,6 +163,24 @@ def test_no_price_no_range_and_errors_are_listed_and_the_run_continues():
     assert (env["universe"], env["priced"], env["errors_count"]) == (5, 2, 2)
 
 
+CLASS_A_SPAN = Range(Decimal("894950"), date(2026, 11, 12), Decimal("698000"), date(2026, 4, 22))
+
+
+def test_another_share_classs_range_is_dropped_and_listed_under_no_range():
+    client = Client({"BRK.B": quote("580.79", previous="579.32")}, {"BRK.B": CLASS_A_SPAN})
+    outcome = collect_prices(client, ["BRK.B"])
+    (row,) = outcome.records
+    assert row["close"] == Decimal("580.79")
+    assert "high_52w" not in row and "low_52w" not in row
+    assert outcome.envelope["no_range"] == ["BRK.B"]
+
+
+@pytest.mark.parametrize("price", ["32", "415"])  # a crash below the low, a run past the high
+def test_a_close_a_little_outside_the_range_keeps_it(price):
+    (row,) = collect_prices(Client({"ZZPA": quote(price)}, {"ZZPA": SPAN}), ["ZZPA"]).records
+    assert (row["high_52w"], row["low_52w"]) == (SPAN.high, SPAN.low)
+
+
 def test_every_ticker_failing_fails_the_run():
     outcome = collect_prices(Client({}, failing={"ZZPA", "ZZPB"}), ["ZZPA", "ZZPB"])
     assert not outcome.succeeded and outcome.error_code == "collection_failed"
