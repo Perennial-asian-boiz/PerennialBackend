@@ -31,6 +31,7 @@ from sqlalchemy import (
     Table,
     Text,
     UniqueConstraint,
+    func,
     text,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
@@ -226,6 +227,16 @@ securities = Table(
 )
 
 Index("ix_securities_company_profile_id", securities.c.company_profile_id)
+Index(
+    "ix_securities_symbol_prefix",
+    func.lower(securities.c.symbol).label("symbol_prefix"),
+    postgresql_ops={"symbol_prefix": "text_pattern_ops"},
+)
+Index(
+    "ix_securities_name_prefix",
+    func.lower(securities.c.name).label("name_prefix"),
+    postgresql_ops={"name_prefix": "text_pattern_ops"},
+)
 
 # Lookup-only aliases (M4). Provider spellings are encoded in value with a fixed
 # provider prefix ("FINNHUB:BRK-B"); a bare value is the canonical ticker.
@@ -250,6 +261,12 @@ security_identifiers = Table(
     ),
 )
 Index("ix_security_identifiers_security_id", security_identifiers.c.security_id)
+Index(
+    "ix_security_identifiers_ticker_prefix",
+    func.lower(security_identifiers.c.value).label("ticker_prefix"),
+    postgresql_ops={"ticker_prefix": "text_pattern_ops"},
+    postgresql_where=security_identifiers.c.scheme == "ticker",
+)
 
 source_batches = Table(
     "source_batches",
