@@ -138,6 +138,10 @@ class Settings(ProviderSettings):
     # may keep making requests before they score and hand over what they have.
     social_collection: bool = True
     social_time_minutes: float = Field(default=30, gt=0, le=24 * 60)
+    # S4-01: a sentence naming two companies a story is stored for is left out of
+    # both scores ("drop") or scored per company by the target model ("absa",
+    # once it passes scripts/check_target_model.py and its revision is pinned).
+    shared_sentence_model: Literal["drop", "absa"] = "drop"
     # A name in src.ingestion.market_caps.ADAPTERS ("sec_public_float" is the
     # live one, #90). None keeps the legacy FMP market-cap path (M4 MC-A).
     market_cap_adapter: str | None = None

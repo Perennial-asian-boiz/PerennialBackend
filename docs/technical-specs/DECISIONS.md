@@ -10,6 +10,33 @@ reader can see *why*, not that the decision is final.
 
 ---
 
+## Shared sentences never count the same for two companies
+
+**Status:** Accepted (CeeKay, 2026-12-01)
+**Date:** 2026-12-01 (decision 121, S4-01 prerequisite)
+**Code:** `development/backend/src/services/credibility/article_scorer.py` (`article_parts`, `combine`, `target_model`), `development/backend/src/settings.py` (`shared_sentence_model`)
+**Check:** `development/backend/scripts/check_target_model.py`, labelled set `development/backend/tests/fixtures/sentiment/shared_sentences_v1.json`
+
+### Decision
+
+A sentence that names a company and another company the same story is stored for ("AMD gains share from Intel") is a **shared sentence**. Under `+text3` it stayed in both companies' text, so it counted the same for both. From `+text4` it never does:
+
+- **`SHARED_SENTENCE_MODEL=drop`** (default, model version `…+text4`): shared sentences are left out of both companies' text. A company left with no text of its own gets no score for that story (counted in the batch envelope as `articles_without_own_text`).
+- **`SHARED_SENTENCE_MODEL=absa`** (model version `…+text4a`): each shared sentence is scored once per company by a target-aware (aspect-based) model, `yangheng/deberta-v3-base-absa-v1.1` at a pinned revision. The company's score is the weighted average of FinBERT's distribution over its own text (weight: its sentence count) and the target model's distribution for each shared sentence (weight 1). A story with no shared sentence scores exactly as before. If the target model fails on a chunk, the chunk fails and is retried; shared sentences are never counted for both as a fallback.
+
+**Check results (2026-12-02, run by CeeKay):** the base model `yangheng/deberta-v3-base-absa-v1.1@10c9dff` got 78.75% (FinBERT 56.25%), with 3 sign flips on "X lost to Y" sentences; the large model `yangheng/deberta-v3-large-absa-v1.1@45cff78` got 55%, answering neutral on every miss. Neither passed, so the team stays on `drop` and `TARGET_MODEL_REVISION` stays unpinned. Another model can be tried later with `check_target_model.py --model <name>`; the labelled set is not relabelled after seeing results. Running `absa` also needs `sentencepiece` and `protobuf` (DeBERTa-v3's tokenizer), which the scorer extra doesn't include yet.
+
+`absa` is switched on only after the target model passes `check_target_model.py`: at least 80% of the 80 per-company labels in the 40-sentence labelled set correct, and at least 10 points better than FinBERT (which can only give both companies the same label). Until its revision is pinned (`TARGET_MODEL_REVISION`), `absa` fails closed.
+
+### Why
+
+- **The bug:** good news for one company is often bad news for the other in the same sentence. Counting it for both pushed their scores the same way.
+- **Weighted, not replaced:** only stories with a shared sentence change, so existing single-company scores and the Sentiment Pulse stay stable, and the change is easy to test and explain.
+- **Drop first:** the target model isn't trained on finance news, so it ships off by default. Dropping is never wrong in the AMD/Intel way; it only loses that sentence's signal until the model is checked.
+- **Version bump:** each mode is its own text recipe, so it stores its own model version (both fit `article_sentiment.model`'s 64 characters; the target model's name and revision go in the batch envelope). The bump re-scores the window once.
+
+---
+
 ## Sentiment Pulse headline: the stored value and its label, never the weights version
 
 **Status:** Accepted (team, 2026-11-29)
@@ -477,6 +504,10 @@ Its output feeds the sentiment component of the Confidence Score.
   sentence by sentence), so "AMD gains share from Intel. Intel shares fell."
   no longer scores the same for both. A story stored for one company reads as
   before (`+text2`). The version bump re-scores the window once.
+- **Shared sentences (`+text4`, decision 121).** A sentence naming both
+  companies ("AMD gains share from Intel") is left out of both texts by
+  default, or scored per company by a pinned aspect-based model (`+text4a`)
+  once it passes its check.
 
 ### What FinBERT's confidence is not
 

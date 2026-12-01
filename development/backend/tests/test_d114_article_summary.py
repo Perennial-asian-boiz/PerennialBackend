@@ -64,9 +64,10 @@ CAP = 2000
 REVISION = "0bc2ac10dda6929bcb1f77ccc43c7ec5c424f031"  # unchanged by decision 114
 HEADLINE_ONLY_VERSION = f"ProsusAI/finbert@{REVISION}"
 TIER_1_VERSION = f"ProsusAI/finbert@{REVISION}+text2"  # decision 114's recipe
-# The per-company recipe that followed (test_article_scorer); tier 1's text is
-# what it reads for a story stored for one company only.
-CURRENT_VERSION = f"ProsusAI/finbert@{REVISION}+text3"
+# The per-company recipes that followed (test_article_scorer): "+text3", then
+# S4-01's "+text4" (shared sentences left out by default); tier 1's text is
+# what they read for a story stored for one company only.
+CURRENT_VERSION = f"ProsusAI/finbert@{REVISION}+text4"
 MARKER = "Zqxv synthetic summary phrase"  # never in a headline, a code or a name
 
 
