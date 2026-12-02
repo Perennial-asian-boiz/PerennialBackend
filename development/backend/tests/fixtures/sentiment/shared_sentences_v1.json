@@ -1,0 +1,326 @@
+{
+ "version": "shared-sentences-v1",
+ "note": "S4-01: synthetic two-company sentences, hand-labelled per company (positive / neutral / negative: is this sentence good, neutral or bad news for that company). Used by scripts/check_target_model.py and as a regression fixture. Companies are named as the sentence names them.",
+ "sentences": [
+  {
+   "id": 1,
+   "sentence": "AMD gains share from Intel in data center chips.",
+   "labels": {
+    "AMD": "positive",
+    "Intel": "negative"
+   }
+  },
+  {
+   "id": 2,
+   "sentence": "Boeing's delivery delays push airlines toward Airbus.",
+   "labels": {
+    "Boeing": "negative",
+    "Airbus": "positive"
+   }
+  },
+  {
+   "id": 3,
+   "sentence": "Microsoft wins the Pentagon cloud contract over Amazon.",
+   "labels": {
+    "Microsoft": "positive",
+    "Amazon": "negative"
+   }
+  },
+  {
+   "id": 4,
+   "sentence": "Nvidia's new chip outperforms anything AMD currently sells.",
+   "labels": {
+    "Nvidia": "positive",
+    "AMD": "negative"
+   }
+  },
+  {
+   "id": 5,
+   "sentence": "Netflix added subscribers while Disney lost them for a third straight quarter.",
+   "labels": {
+    "Netflix": "positive",
+    "Disney": "negative"
+   }
+  },
+  {
+   "id": 6,
+   "sentence": "Visa and Mastercard both beat earnings estimates on strong holiday spending.",
+   "labels": {
+    "Visa": "positive",
+    "Mastercard": "positive"
+   }
+  },
+  {
+   "id": 7,
+   "sentence": "Ford and GM cut production as car demand weakens.",
+   "labels": {
+    "Ford": "negative",
+    "GM": "negative"
+   }
+  },
+  {
+   "id": 8,
+   "sentence": "Pfizer's drug failed its trial, clearing the way for Merck's rival treatment.",
+   "labels": {
+    "Pfizer": "negative",
+    "Merck": "positive"
+   }
+  },
+  {
+   "id": 9,
+   "sentence": "Walmart undercut Target on prices, drawing shoppers away from Target stores.",
+   "labels": {
+    "Walmart": "positive",
+    "Target": "negative"
+   }
+  },
+  {
+   "id": 10,
+   "sentence": "Apple dropped Qualcomm as its modem supplier.",
+   "labels": {
+    "Apple": "neutral",
+    "Qualcomm": "negative"
+   }
+  },
+  {
+   "id": 11,
+   "sentence": "Tesla lost its EV sales lead to BYD.",
+   "labels": {
+    "Tesla": "negative",
+    "BYD": "positive"
+   }
+  },
+  {
+   "id": 12,
+   "sentence": "Exxon raised its dividend while Chevron cut its buyback.",
+   "labels": {
+    "Exxon": "positive",
+    "Chevron": "negative"
+   }
+  },
+  {
+   "id": 13,
+   "sentence": "Oracle poached several large customers from SAP this year.",
+   "labels": {
+    "Oracle": "positive",
+    "SAP": "negative"
+   }
+  },
+  {
+   "id": 14,
+   "sentence": "Delta and United shares fell as jet fuel prices surged.",
+   "labels": {
+    "Delta": "negative",
+    "United": "negative"
+   }
+  },
+  {
+   "id": 15,
+   "sentence": "JPMorgan reported record profit, while Wells Fargo missed estimates.",
+   "labels": {
+    "JPMorgan": "positive",
+    "Wells Fargo": "negative"
+   }
+  },
+  {
+   "id": 16,
+   "sentence": "Alphabet's ad revenue grew faster than Meta's for the first time in two years.",
+   "labels": {
+    "Alphabet": "positive",
+    "Meta": "negative"
+   }
+  },
+  {
+   "id": 17,
+   "sentence": "Starbucks closed hundreds of stores as Dutch Bros expanded rapidly.",
+   "labels": {
+    "Starbucks": "negative",
+    "Dutch Bros": "positive"
+   }
+  },
+  {
+   "id": 18,
+   "sentence": "Broadcom completed its acquisition of VMware.",
+   "labels": {
+    "Broadcom": "neutral",
+    "VMware": "neutral"
+   }
+  },
+  {
+   "id": 19,
+   "sentence": "Rocket Lab won the launch contract that SpaceX had bid for.",
+   "labels": {
+    "Rocket Lab": "positive",
+    "SpaceX": "negative"
+   }
+  },
+  {
+   "id": 20,
+   "sentence": "Coca-Cola and PepsiCo both raised prices to offset higher costs.",
+   "labels": {
+    "Coca-Cola": "neutral",
+    "PepsiCo": "neutral"
+   }
+  },
+  {
+   "id": 21,
+   "sentence": "Uber's ride volume jumped while Lyft's stalled.",
+   "labels": {
+    "Uber": "positive",
+    "Lyft": "negative"
+   }
+  },
+  {
+   "id": 22,
+   "sentence": "Home Depot beat forecasts, but Lowe's warned of a sales slowdown.",
+   "labels": {
+    "Home Depot": "positive",
+    "Lowe's": "negative"
+   }
+  },
+  {
+   "id": 23,
+   "sentence": "Regulators blocked Kroger's merger with Albertsons.",
+   "labels": {
+    "Kroger": "negative",
+    "Albertsons": "negative"
+   }
+  },
+  {
+   "id": 24,
+   "sentence": "Salesforce struck a partnership with Google Cloud.",
+   "labels": {
+    "Salesforce": "positive",
+    "Google": "positive"
+   }
+  },
+  {
+   "id": 25,
+   "sentence": "Intel lost a major foundry customer to TSMC.",
+   "labels": {
+    "Intel": "negative",
+    "TSMC": "positive"
+   }
+  },
+  {
+   "id": 26,
+   "sentence": "Costco's membership growth outpaced Sam's Club again.",
+   "labels": {
+    "Costco": "positive",
+    "Sam's Club": "negative"
+   }
+  },
+  {
+   "id": 27,
+   "sentence": "Nike sued Adidas over a shoe design patent.",
+   "labels": {
+    "Nike": "neutral",
+    "Adidas": "negative"
+   }
+  },
+  {
+   "id": 28,
+   "sentence": "Moderna's vaccine sales collapsed while Novavax secured a new government order.",
+   "labels": {
+    "Moderna": "negative",
+    "Novavax": "positive"
+   }
+  },
+  {
+   "id": 29,
+   "sentence": "Shopify and Amazon announced a checkout integration.",
+   "labels": {
+    "Shopify": "positive",
+    "Amazon": "neutral"
+   }
+  },
+  {
+   "id": 30,
+   "sentence": "Airbnb bookings surged as Expedia cut its full-year outlook.",
+   "labels": {
+    "Airbnb": "positive",
+    "Expedia": "negative"
+   }
+  },
+  {
+   "id": 31,
+   "sentence": "Micron and Samsung both warned of falling memory prices.",
+   "labels": {
+    "Micron": "negative",
+    "Samsung": "negative"
+   }
+  },
+  {
+   "id": 32,
+   "sentence": "Palantir replaced Accenture on a large Army data contract.",
+   "labels": {
+    "Palantir": "positive",
+    "Accenture": "negative"
+   }
+  },
+  {
+   "id": 33,
+   "sentence": "Spotify gained market share at the expense of Apple Music.",
+   "labels": {
+    "Spotify": "positive",
+    "Apple": "negative"
+   }
+  },
+  {
+   "id": 34,
+   "sentence": "Goldman Sachs upgraded Caterpillar to buy.",
+   "labels": {
+    "Goldman Sachs": "neutral",
+    "Caterpillar": "positive"
+   }
+  },
+  {
+   "id": 35,
+   "sentence": "Johnson & Johnson agreed to pay Bayer $2 billion to settle a patent dispute.",
+   "labels": {
+    "Johnson & Johnson": "negative",
+    "Bayer": "positive"
+   }
+  },
+  {
+   "id": 36,
+   "sentence": "Zoom's growth slowed as Microsoft Teams kept winning enterprise customers.",
+   "labels": {
+    "Zoom": "negative",
+    "Microsoft": "positive"
+   }
+  },
+  {
+   "id": 37,
+   "sentence": "Chipotle and McDonald's reported steady same-store sales in line with forecasts.",
+   "labels": {
+    "Chipotle": "neutral",
+    "McDonald's": "neutral"
+   }
+  },
+  {
+   "id": 38,
+   "sentence": "Lockheed Martin lost the fighter jet program to Northrop Grumman.",
+   "labels": {
+    "Lockheed Martin": "negative",
+    "Northrop Grumman": "positive"
+   }
+  },
+  {
+   "id": 39,
+   "sentence": "AT&T's customers left for T-Mobile after the price increase.",
+   "labels": {
+    "AT&T": "negative",
+    "T-Mobile": "positive"
+   }
+  },
+  {
+   "id": 40,
+   "sentence": "Pinterest surged after Snap's weak forecast sent advertisers its way.",
+   "labels": {
+    "Pinterest": "positive",
+    "Snap": "negative"
+   }
+  }
+ ]
+}

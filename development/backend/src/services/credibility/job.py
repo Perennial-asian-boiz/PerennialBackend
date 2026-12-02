@@ -521,7 +521,11 @@ def run_once(settings: Any = None) -> int:
                     news_session, settings.finnhub_api_key.get_secret_value()
                 ),
                 PublisherResolver(lookup_session),
-                score_articles=score_articles,  # S1-04 (B), JOB-7's FinBERT
+                # S1-04 (B), JOB-7's FinBERT; S4-01 shared-sentence handling.
+                score_articles=partial(
+                    score_articles,
+                    shared=getattr(settings, "shared_sentence_model", "drop"),
+                ),
                 collect_social=_social_step(settings),
             )
         finally:

@@ -166,7 +166,16 @@ ENVELOPE_KEYS.update(
         "skipped_tickers",
         "skipped_tickers_count",
     ),
-    article_sentiment=("model", "input_batch_id", "articles_scored"),
+    article_sentiment=(
+        "model",
+        "input_batch_id",
+        "articles_scored",
+        # S4-01: shared-sentence mode, the target model and its counts.
+        "shared_sentences",
+        "target_model",
+        "shared_sentences_scored",
+        "articles_without_own_text",
+    ),
 )
 
 # Sprint 2 scores (derived runs). company_scores keeps score-v1's envelope

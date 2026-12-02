@@ -227,10 +227,16 @@ def test_the_model_is_finbert_at_a_pinned_revision():
     assert len(mod.MODEL_REVISION) == 40 and set(mod.MODEL_REVISION) <= set(
         "0123456789abcdef"
     )
-    # "+text3" names the per-company text (headline + summary less the sentences
-    # naming only another company the story is stored for); "+text2" was decision
+    # "+text4" (S4-01) names the per-company text with shared sentences left out
+    # (the default "drop" mode); "+text4a" scores them with the target model.
+    # "+text3" kept shared sentences for both companies; "+text2" was decision
     # 114's headline + summary (test_d114_article_summary).
-    assert mod.MODEL_VERSION == f"ProsusAI/finbert@{mod.MODEL_REVISION}+text3"
+    assert mod.MODEL_VERSION == f"ProsusAI/finbert@{mod.MODEL_REVISION}+text4"
+    assert mod.MODEL_VERSIONS == {
+        "drop": mod.MODEL_VERSION,
+        "absa": f"ProsusAI/finbert@{mod.MODEL_REVISION}+text4a",
+    }
+    assert all(len(v) <= 64 for v in mod.MODEL_VERSIONS.values())
     assert (
         len(mod.MODEL_VERSION) <= 64
     )  # article_sentiment.model, ticker_sentiment.model_version
@@ -467,6 +473,8 @@ def test_every_article_in_the_window_gets_one_row_and_the_run_names_its_input(
         "model": mod.MODEL_VERSION,
         "input_batch_id": news_batch,
         "articles_scored": 3,
+        "shared_sentences": "drop",  # S4-01 (test_shared_sentences)
+        "articles_without_own_text": 0,
     }
     assert run_of(engine, result)["collection_mode"] == "derived"
 
@@ -485,15 +493,14 @@ def test_a_story_stored_for_two_companies_is_scored_for_each_on_its_own_text(
         NOW - timedelta(days=1),
     )
     run_news(engine, NewsClient({"RKLB": [story], "NVDA": [story]}), NOW.date())
+    # The headline names both: a shared sentence, left out by default (S4-01).
     fake = Fake(
         {
-            "Rocket Lab and Nvidia team up\n"
             "Rocket Lab shares jumped. The deal closes in May.": {
                 "positive": 0.8,
                 "negative": 0.1,
                 "neutral": 0.1,
             },
-            "Rocket Lab and Nvidia team up\n"
             "Nvidia shares slipped. The deal closes in May.": {
                 "positive": 0.1,
                 "negative": 0.8,
