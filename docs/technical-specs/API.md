@@ -300,6 +300,49 @@ No licensed price:
 | `high_52w_date`, `low_52w_date` | string or null | the day each was reached, when the provider gave it |
 | `stale` | boolean | `true` once `as_of` is more than 7 calendar days before today in New York (about five trading days) |
 
+## `GET /v1/securities/{symbol}/fair-value`
+
+A security's fair value range per share (fair-value-v1, decision 122), for the Company page's Price Breakdown.
+
+- **Symbol handling and errors:** as `/v1/securities/{symbol}/score`: `404 unknown_security` for an unknown ticker, `422 invalid_request` for an invalid one. An alias resolves as in search and every other `/securities/{symbol}` route. `symbol` in the body is the canonical ticker.
+- **What is served:** the security's row in its newest `fair_values` batch. The fair values job (`--job fair_values`, after `--job fundamentals`) stores one row per company in the latest fundamentals batch: a discounted cash flow over SEC EDGAR filings, with low, base and high scenarios.
+- **`position`:** where the latest licensed close (the `/price` route's `close`) sits against the range: `below` under `low`, `above` over `high`, `in` otherwise. `null` without a licensed price or a range. `price_as_of` is that close's trading day.
+- **`200` with `"status": "unavailable"`** and a `reason` when there's no range: one of the model's reasons (`bank`, `foreign_filer`, `non_usd_reporting`, `no_operating_cash_flow`, `no_capex`, `no_shares`, `insufficient_history`, `negative_free_cash_flow`, `negative_equity_value`), or `not_valued` when no row is stored. `reason` is present only when unavailable. It's never a `404`.
+- **Headers:** `Cache-Control: no-cache` and an `ETag` that changes with the row and the price; `If-None-Match` with a matching tag returns `304` with no body. The `read` rate-limit bucket.
+
+```json
+{"api_version": "v1", "symbol": "ZZFV", "status": "ok", "model_version": "fair-value-v1", "method": "dcf",
+ "as_of": "2025-12-31", "currency": "USD", "low": 28.65, "base": 41.76, "high": 64.7,
+ "position": "in", "price_as_of": "2026-11-13",
+ "inputs": {"free_cash_flow": 200.0, "growth_rate": 0.1, "cash": 500.0,
+            "long_term_debt": 300.0, "diluted_shares": 100.0, "assumed_zero": []},
+ "assumptions": {"years": 10, "terminal_growth": 0.025, "growth_cap": 0.2,
+                 "scenarios": [{"name": "low", "growth_multiplier": 0.5, "discount_rate": 0.11},
+                               {"name": "base", "growth_multiplier": 1.0, "discount_rate": 0.095},
+                               {"name": "high", "growth_multiplier": 1.5, "discount_rate": 0.08}]}}
+```
+
+No range (`inputs` still shows what the model saw):
+
+```json
+{"api_version": "v1", "symbol": "ZZNF", "status": "unavailable", "reason": "negative_free_cash_flow",
+ "model_version": "fair-value-v1", "method": null, "as_of": "2025-12-31", "currency": null,
+ "low": null, "base": null, "high": null, "position": null, "price_as_of": null,
+ "inputs": {"free_cash_flow": -40.0, "growth_rate": 0.2, "cash": 15.0,
+            "long_term_debt": null, "diluted_shares": 100.0, "assumed_zero": ["long_term_debt"]},
+ "assumptions": {"years": 10, "terminal_growth": 0.025, "growth_cap": 0.2, "scenarios": ["(as above)"]}}
+```
+
+| field | type | meaning |
+|---|---|---|
+| `as_of` | string or null | the fiscal year end of the filings used |
+| `low`, `base`, `high` | number or null | per-share values of the three scenarios, USD, to 2 places |
+| `position` | string or null | `below`, `in` or `above`: the latest licensed close against the range |
+| `inputs.free_cash_flow` | number or null | operating cash flow - capex, that year |
+| `inputs.growth_rate` | number or null | the starting growth: 3-year revenue growth capped to [0, `growth_cap`] |
+| `inputs.assumed_zero` | list | `cash` and/or `long_term_debt` when not reported (counted as 0) |
+| `assumptions` | object or null | the stored model version's years, terminal growth, growth cap and scenarios |
+
 ## `GET /v1/securities/{symbol}/sentiment`
 
 A security's Sentiment Pulse (S3-02, `docs/technical-specs/SENTIMENT_PULSE.md`): its current sentiment reading (value and label) and the share of positive, neutral and negative items behind it, for news and for social posts. One response holds both channels, so the page switches tabs without another request.
@@ -492,6 +535,7 @@ Each `/v1/auth` and `/v1/me` route has exactly one limit, checked before the bea
   - `fundamentals(id, batch_id, security_id, fiscal_year_end, line_item, value, unit, form, filed)` (S2-04, decision 113), never `concept` or `row_number`
   - `ticker_sentiment(id, batch_id, security_id, tallied_on, value)` and `ticker_sentiment_items(id, ticker_sentiment_id, kind, news_article_id, label, weight, item_at)` and `news_articles(id, headline, outlet, url, published_at)` (S3-02 Sentiment Pulse)
   - `daily_prices(id, batch_id, security_id, trading_date, close, previous_close, high_52w, high_52w_date, low_52w, low_52w_date, currency, provider)` (S3-01, decision 118), never `row_number` or `quoted_at`
+  - every `fair_values` column (fair-value-v1, decision 122): the range, status, reason, inputs and model version
 
   That means no operator `actor`/`reason`, no runs, no other raw source table, and no writes. The login is Bryan's to create: `LOGIN INHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS IN ROLE perennial_api`, a member of nothing else, with a `CONNECTION LIMIT` sized to the `api` pool.
 - **Startup check:** `create_app()` (or `check_startup` in #22's app) refuses to serve unless the login:

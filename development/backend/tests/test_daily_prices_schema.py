@@ -54,8 +54,9 @@ def record(**changes):
 # ── registration ─────────────────────────────────────────
 
 
-def test_daily_prices_is_the_newest_source_with_its_own_lock_key():
-    assert models.SOURCES[-1] == "daily_prices"
+def test_daily_prices_is_a_source_with_its_own_lock_key():
+    # fair_values (0029) was appended after it; the vocabulary is append-only.
+    assert models.SOURCES.index("daily_prices") == models.SOURCES.index("fair_values") - 1
     assert SOURCE_LOCK_KEYS["daily_prices"] == 170026
     assert len(set(SOURCE_LOCK_KEYS.values())) == len(SOURCE_LOCK_KEYS)
 
