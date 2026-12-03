@@ -992,9 +992,14 @@ fundamental_scores = Table(
     Column("piotroski_score", SmallInteger),
     Column("piotroski_signals", SmallInteger, nullable=False),
     Column("score_version", String(32), nullable=False),
+    # 0029, fundamentals-v2: the years revenue_growth_3y spans; NULL under v1.
+    Column("growth_years", SmallInteger),
     UniqueConstraint("batch_id", "security_id"),
     CheckConstraint(
         f"model IS NULL OR {_in('model', FUNDAMENTAL_SCORE_MODELS)}", name="model"
+    ),
+    CheckConstraint(
+        "growth_years IS NULL OR growth_years BETWEEN 1 AND 3", name="growth_years"
     ),
     CheckConstraint("score IS NULL OR (score >= 0 AND score <= 100)", name="score"),
     CheckConstraint(

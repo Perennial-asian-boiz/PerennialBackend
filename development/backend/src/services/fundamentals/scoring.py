@@ -3,6 +3,19 @@
 Pure functions over one security's annual line items: no network, no database.
 Every limit and rule parameter is part of ScoreRule and stored in the derived
 batch's envelope, so a stored score can always be explained and replayed.
+
+fundamentals-v2 scores young companies too (DECISIONS.md, "Fundamentals for
+short histories"):
+
+* Growth is measured over the longest window the filings allow, 3 years at
+  most and 1 at least; growth_years records which. The column keeps its name,
+  revenue_growth_3y: it holds the yearly rate over that window.
+* A company losing more than its revenue (operating margin below -100%) keeps
+  its growth measure, but growth earns at most deep_loss_growth_cap points:
+  growth from a tiny base must not flatter it (CRSP), nor can it be ignored.
+* The score is the weighted points times the history factor,
+  history_floor + (1 - history_floor) x growth_years / 3: a longer record of
+  revenue earns more of its points. With 3 years it is 1, exactly v1's score.
 """
 
 from dataclasses import dataclass, field
@@ -35,7 +48,7 @@ MEASURES = (
 
 @dataclass(frozen=True)
 class ScoreRule:
-    version: str = "fundamentals-v1"
+    version: str = "fundamentals-v2"
     general: Mapping[str, tuple[float, float, float]] = field(
         default_factory=lambda: dict(GENERAL_LIMITS)
     )
@@ -44,7 +57,9 @@ class ScoreRule:
     )
     min_measures: int = 2
     max_margin: float = 1.0  # margins beyond +/-100% are not meaningful
-    growth_years: int = 3
+    growth_years: int = 3  # the longest growth window; shorter ones stand in
+    history_floor: float = 0.5  # the history factor with no growth history
+    deep_loss_growth_cap: float = 50.0  # growth points when margin < -max_margin
 
     def envelope(self) -> dict[str, Any]:
         def limits(spec: Mapping[str, tuple[float, float, float]]) -> list[str]:
@@ -56,6 +71,9 @@ class ScoreRule:
             "bank_limits": limits(self.bank),
             "min_measures": self.min_measures,
             "max_margin": self.max_margin,
+            "growth_years": self.growth_years,
+            "history_floor": self.history_floor,
+            "deep_loss_growth_cap": self.deep_loss_growth_cap,
         }
 
 
@@ -66,17 +84,42 @@ def points(value: float, lo: float, hi: float) -> float:
 
 
 def combine(
-    measures: Mapping[str, float | None], spec: Mapping[str, tuple[float, float, float]]
+    measures: Mapping[str, float | None],
+    spec: Mapping[str, tuple[float, float, float]],
+    caps: Mapping[str, float] | None = None,
 ) -> tuple[float, dict[str, dict[str, float]]]:
     """Weighted score over the present measures; a missing measure's weight is spread
-    over the rest (DECISIONS.md rule 4). Callers ensure at least one is present."""
+    over the rest (DECISIONS.md rule 4). A measure in caps earns at most its cap.
+    Callers ensure at least one is present."""
+    caps = caps or {}
     present = {k: v for k, v in measures.items() if v is not None}
     total = sum(spec[k][0] for k in present)
     parts = {}
     for k, v in present.items():
         weight, lo, hi = spec[k]
-        parts[k] = {"value": v, "points": points(v, lo, hi), "weight": weight / total}
-    return round(sum(p["points"] * p["weight"] for p in parts.values()), 1), parts
+        earned = min(points(v, lo, hi), caps.get(k, 100.0))
+        parts[k] = {"value": v, "points": earned, "weight": weight / total}
+    return _weighted(parts), parts
+
+
+def _weighted(parts: Mapping[str, Mapping[str, float]]) -> float:
+    return round(sum(p["points"] * p["weight"] for p in parts.values()), 1)
+
+
+def growth_caps(
+    measures: Mapping[str, Any], rule: ScoreRule = ScoreRule()
+) -> dict[str, float]:
+    """Deep loss (operating margin below -max_margin) caps growth's points."""
+    margin = measures.get("operating_margin")
+    if margin is not None and float(margin) < -rule.max_margin:
+        return {"revenue_growth_3y": rule.deep_loss_growth_cap}
+    return {}
+
+
+def history_factor(growth_years: int | None, rule: ScoreRule = ScoreRule()) -> float:
+    """The share of its points a score keeps for the years of growth behind it."""
+    years = min(growth_years or 0, rule.growth_years)
+    return rule.history_floor + (1 - rule.history_floor) * years / rule.growth_years
 
 
 def _year_before(series: Series, end: date, years: int) -> date | None:
@@ -93,6 +136,18 @@ def growth(series: Series, end: date, years: int) -> float | None:
     return float((series[end] / series[start]) ** (1 / years)) - 1
 
 
+def longest_growth(
+    series: Series, end: date, rule: ScoreRule = ScoreRule()
+) -> tuple[float | None, int | None]:
+    """(yearly growth, years) over the longest window, rule.growth_years down to 1,
+    whose start has positive revenue; (None, None) when no window has one."""
+    for years in range(rule.growth_years, 0, -1):
+        rate = growth(series, end, years)
+        if rate is not None:
+            return rate, years
+    return None, None
+
+
 def profit_series(lines: Lines, end: date) -> tuple[Series, str | None]:
     """Operating income, or pre-tax income when operating income isn't reported for
     the latest year. One source for all years, so the trend compares like with like."""
@@ -105,7 +160,9 @@ def profit_series(lines: Lines, end: date) -> tuple[Series, str | None]:
 
 def general_measures(
     lines: Lines, end: date, rule: ScoreRule
-) -> tuple[dict[str, float | None], str | None]:
+) -> tuple[dict[str, float | None], str | None, int | None]:
+    """(measures, profit source, growth years). Below -100% margin growth is kept
+    (v1 dropped it); growth_caps() limits its points instead."""
     rev = lines["revenue"]
     profit, source = profit_series(lines, end)
     prev = _year_before(rev, end, 1)
@@ -117,20 +174,24 @@ def general_measures(
     if margin is not None and prev_margin is not None:
         if max(abs(margin), abs(prev_margin)) <= rule.max_margin:
             trend = margin - prev_margin
-    growth_3y = growth(rev, end, rule.growth_years)
-    if margin is not None and margin < -rule.max_margin:
-        # Costs over twice revenue: growth from such a small base flatters (CRSP).
-        growth_3y = None
+    rate, years = longest_growth(rev, end, rule)
     if margin is not None and margin > rule.max_margin:
         margin = None  # non-operating gains booked as income, not an operating margin
-    return {
-        "revenue_growth_3y": growth_3y,
-        "operating_margin": margin,
-        "operating_margin_trend": trend,
-    }, source
+    return (
+        {
+            "revenue_growth_3y": rate,
+            "operating_margin": margin,
+            "operating_margin_trend": trend,
+        },
+        source,
+        years,
+    )
 
 
-def bank_measures(lines: Lines, end: date, rule: ScoreRule) -> dict[str, float | None]:
+def bank_measures(
+    lines: Lines, end: date, rule: ScoreRule
+) -> tuple[dict[str, float | None], int | None]:
+    """(measures, growth years)."""
     rev = bank_revenue(lines)
     ni, eq = lines.get("net_income", {}), lines.get("equity", {})
     expense = lines.get("noninterest_expense", {})
@@ -140,11 +201,12 @@ def bank_measures(lines: Lines, end: date, rule: ScoreRule) -> dict[str, float |
         average = (eq[end] + eq[prev]) / 2
         roe = ni[end] / average if average > 0 else None
     efficiency = expense[end] / rev[end] if end in expense and rev[end] > 0 else None
+    rate, years = longest_growth(rev, end, rule)
     return {
-        "revenue_growth_3y": growth(rev, end, rule.growth_years),
+        "revenue_growth_3y": rate,
         "return_on_equity": roe,
         "efficiency_ratio": efficiency,
-    }
+    }, years
 
 
 def gross_margin(lines: Lines, end: date) -> float | None:
@@ -239,6 +301,7 @@ def score_security(
         "missing": [],
         "piotroski_signals": 0,
         "score_version": rule.version,
+        "growth_years": None,
         **{m: None for m in MEASURES},
     }
     if not rev or rev[max(rev)] <= 0:
@@ -248,35 +311,77 @@ def score_security(
     end = max(rev)
     record["fiscal_year_end"] = end.isoformat()
     if bank:
-        measures, source = bank_measures(lines, end, rule), None
+        (measures, years), source = bank_measures(lines, end, rule), None
     else:
-        measures, source = general_measures(lines, end, rule)
+        measures, source, years = general_measures(lines, end, rule)
         record["gross_margin"] = gross_margin(lines, end)
         record["piotroski_score"], record["piotroski_signals"] = piotroski(lines, end)
     record["profit_source"] = source
+    record["growth_years"] = years
     record.update(
         {k: (round(v, 6) if v is not None else None) for k, v in measures.items()}
     )
-    if growth(rev, end, rule.growth_years) is None:
+    if years is None or years < rule.growth_years:
         record["missing"].append("insufficient_history")
     if sum(v is not None for v in measures.values()) < rule.min_measures:
         record["missing"].insert(0, "not_enough_data")
         return record
-    record["score"], _ = combine(measures, rule.bank if bank else rule.general)
+    _, parts = combine(
+        measures, rule.bank if bank else rule.general, growth_caps(measures, rule)
+    )
+    record["score"] = adjusted_score(parts, years, rule)
     return record
+
+
+def adjusted_score(
+    parts: Mapping[str, Mapping[str, float]],
+    growth_years: int | None,
+    rule: ScoreRule = ScoreRule(),
+) -> float:
+    """The weighted points times the history factor, to 0.1. With a full history the
+    factor is 1, so this is exactly combine()'s score."""
+    raw = sum(p["points"] * p["weight"] for p in parts.values())
+    return round(raw * history_factor(growth_years, rule), 1)
 
 
 def breakdown(
     record: Mapping[str, Any], rule: ScoreRule = ScoreRule()
 ) -> dict[str, dict[str, float]]:
-    """Points and effective weight per measure for a stored record (the breakdown screen)."""
+    """Points and effective weight per measure for a stored record (the breakdown
+    screen). The score is these weighted points times history_factor(growth_years)."""
     spec = rule.bank if record.get("model") == "bank" else rule.general
     measures = {
         k: (float(record[k]) if record.get(k) is not None else None) for k in spec
     }
     if not any(v is not None for v in measures.values()):
         return {}
-    return combine(measures, spec)[1]
+    caps = growth_caps(record, rule) if record.get("model") != "bank" else {}
+    return combine(measures, spec, caps)[1]
+
+
+def _years(count: int) -> str:
+    return "year" if count == 1 else f"{count} years"
+
+
+def history_note(
+    record: Mapping[str, Any], rule: ScoreRule = ScoreRule()
+) -> str | None:
+    """Why a scored company with under rule.growth_years of growth history keeps only
+    part of its points; None for a full history or no score."""
+    years = record.get("growth_years")
+    if record.get("score") is None or (
+        years is not None and years >= rule.growth_years
+    ):
+        return None
+    share = history_factor(years, rule) * 100
+    if years is None:
+        return (
+            f"Revenue growth isn't measurable yet, so the score counts at {share:.0f}%."
+        )
+    return (
+        f"Only {_years(years)} of revenue growth on record so far, so the score "
+        f"counts at {share:.0f}%; it rises with each new annual report."
+    )
 
 
 def key_reasons(record: Mapping[str, Any]) -> list[str]:
@@ -287,9 +392,13 @@ def key_reasons(record: Mapping[str, Any]) -> list[str]:
         return float(record[k]) if record.get(k) is not None else None
 
     if (g := value("revenue_growth_3y")) is not None:
-        reasons.append(
-            f"Revenue {'grew' if g >= 0 else 'shrank'} {abs(g) * 100:.0f}% a year over the last 3 years."
-        )
+        # A v1 record has no growth_years: its growth was always over 3 years.
+        years = int(record.get("growth_years") or 3)
+        moved = f"{'grew' if g >= 0 else 'shrank'} {abs(g) * 100:.0f}%"
+        if years == 1:
+            reasons.append(f"Revenue {moved} over the last year.")
+        else:
+            reasons.append(f"Revenue {moved} a year over the last {years} years.")
     if (m := value("operating_margin")) is not None:
         kind = (
             "pre-tax profit"

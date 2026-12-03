@@ -10,6 +10,36 @@ reader can see *why*, not that the decision is final.
 
 ---
 
+## Fundamentals for short histories (fundamentals-v2)
+
+**Status:** Proposed (2026-12-02)
+**Date:** 2026-12-02
+**Code:** `development/backend/src/services/fundamentals/scoring.py`, migration 0029 (`fundamental_scores.growth_years`)
+
+### Decision
+
+Young companies get a fundamentals score, and therefore a Confidence Score. Three rule changes, versioned `fundamentals-v2`:
+
+1. **Growth window.** Revenue growth is measured over the longest window the filings allow, 3 years down to 1. `growth_years` stores the window.
+2. **History factor.** The fundamentals score is the weighted points × `0.5 + 0.5 × growth_years / 3`: ×0.67 with 1 year of growth, ×0.83 with 2, ×1 with 3. A company with 3 years scores exactly as under v1.
+3. **Deep losses cap growth instead of dropping it.** Below −100% operating margin, growth counts but earns at most 50 points.
+
+The Confidence Score blend (score-v1) is unchanged: fundamentals stay mandatory, and the ±15 sentiment cap still holds by construction.
+
+### Why
+
+- **The gap:** v1 needed 3-year growth or a margin trend, and dropped growth whenever losses exceeded revenue. Recent listings such as Kodiak AI (KDK, SPAC merger in 2025, three annual reports) had only one measure left, so their Confidence Score showed "unavailable". In the 2026-10-21 prototype run, 8 of the 20 unscored companies were `not_enough_data`: 7 with a short history (ACHR, FIG, JOBY, KDK, PRME, QSI, WRD) and BMNR, which had growth but too few other measures. Many are in the Affordable & Growing bucket the product is built for. Whether each is now scored depends on its filings (it still needs 2 measures).
+- **More history earns more of the points:** a score built on 1 year of growth is less certain than one built on 3. The factor scales toward 0 rather than toward a neutral 50, so a short record never lifts a weak company. Strong growth still shows: 50% growth at a 20% margin scores 56, 70 and 84 with 1, 2 and 3 years.
+- **Honest, not flattering:** a scored young company can score low. KDK (revenue $16.9M → $14.9M → $3.8M, losses many times revenue) scores 0 on fundamentals, so its Confidence Score comes from sentiment alone (about 15).
+- **Recomputable:** the stored measures, `growth_years` and the rule in the batch envelope reproduce every score (`adjusted_score(breakdown(row), row["growth_years"])`).
+
+### Open questions
+
+- Is a floor of 0.5 right? It is a starting point; the Piotroski rank check proposed under "Confidence Score composition" can test it.
+- Should any revenue decline still earn 0 growth points? A −5% year and a −75% year score the same; moving the 0-point limit to about −30% would separate them.
+
+---
+
 ## Shared sentences never count the same for two companies
 
 **Status:** Accepted (CeeKay, 2026-12-01)

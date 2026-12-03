@@ -85,6 +85,7 @@ def _fundamentals_claims(row: Mapping[str, Any]) -> list[dict[str, Any]]:
         only = {
             "model": row.get("model"),
             "profit_source": row.get("profit_source"),
+            "growth_years": row.get("growth_years"),  # fundamentals-v2 windows
             measure: row[measure],
         }
         (text,) = key_reasons(only)
