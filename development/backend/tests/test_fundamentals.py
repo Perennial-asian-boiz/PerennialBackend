@@ -92,6 +92,20 @@ def test_concepts_merge_per_year_and_ifrs_filers_keep_their_currency():
     assert {v.unit for v in annual_values(ifrs)} == {"TWD"}
 
 
+def test_a_single_basic_share_count_stands_in_only_where_diluted_is_missing():
+    raw = facts({"WeightedAverageNumberOfSharesOutstandingBasic": [10, 11, 12, 13]}, unit="shares")
+    raw["us-gaap"]["WeightedAverageNumberOfDilutedSharesOutstanding"] = {
+        "units": {"shares": [fact(14.5, YEARS[3])]}}
+    shares = [(v.fiscal_year_end, v.value, v.concept) for v in annual_values(raw)
+              if v.line_item == "diluted_shares"]
+    assert shares == [
+        (YEARS[0], 10.0, "WeightedAverageNumberOfSharesOutstandingBasic"),
+        (YEARS[1], 11.0, "WeightedAverageNumberOfSharesOutstandingBasic"),
+        (YEARS[2], 12.0, "WeightedAverageNumberOfSharesOutstandingBasic"),
+        (YEARS[3], 14.5, "WeightedAverageNumberOfDilutedSharesOutstanding"),
+    ]
+
+
 def test_only_the_latest_six_fiscal_years_are_kept():
     many = [date(2014 + n, 12, 31) for n in range(12)]
     raw = {"us-gaap": {"Revenues": {"units": {"USD": [fact(n, y) for n, y in enumerate(many)]}}}}
