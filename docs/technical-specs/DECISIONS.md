@@ -10,6 +10,36 @@ reader can see *why*, not that the decision is final.
 
 ---
 
+## Fair value: a DCF range per share from SEC filings, and the API reads it
+
+**Status:** Proposed (Hong, 2026-12-01), for Bryan's review
+**Date:** 2026-12-01 (decision 122, Company page Price Breakdown)
+**Code:** `development/backend/src/services/fair_value/` (`model.py`, `job.py`), `development/backend/src/api/fair_value.py`, migration `0029`, `development/database/ops/provision_roles.py` (`API_COLUMNS["fair_values"]`)
+
+### Decision
+
+The Price Breakdown's "fair value range" is **fair-value-v1**, our own discounted cash flow (DCF) over SEC EDGAR filings. No provider is used: analyst targets need a paid plan, and FMP's DCF and Morningstar's fair values have no display licence (decision 95).
+
+- **Inputs** (the latest fiscal year with operating cash flow): free cash flow = operating cash flow - capex; starting growth = the fundamentals score's 3-year revenue growth, capped to [0, 20%]; cash, long-term debt and diluted shares. Two new fundamentals line items, `capex` and `cash`, come from EDGAR (migration 0029 widens the `line_item` CHECK). Missing cash or long-term debt counts as 0 and is listed in `assumed_zero`.
+- **Model:** 10 years with growth fading in a straight line to 2.5%, then a terminal value at 2.5%. Three scenarios give the range: low (half the growth, 11% discount), base (the growth, 9.5%) and high (1.5x the growth, capped, 8%). Per share = (present value + cash - long-term debt) / diluted shares.
+- **Never a guessed number:** a company is `unavailable` with one reason when the model doesn't fit: a bank (`bank`), a 20-F/40-F filer (`foreign_filer`: its US listing is often an ADR, whose share ratio SEC data doesn't give), non-USD reporting, a missing input (`no_operating_cash_flow`, `no_capex`, `no_shares`, `insufficient_history`), `negative_free_cash_flow`, or a scenario whose equity value isn't positive.
+- **Stored, not computed per request:** a derived run (`--job fair_values`, after fundamentals) writes an immutable `fair_values` batch, one row per security, with every input and the model version. Unchanged filings reuse the batch.
+- **The grant:** `perennial_api` gets column-level SELECT on every `fair_values` column (the range, status, reason and inputs; there is no `row_number`). Like decisions 113 and 118, it's an exception to "published data only".
+- **Served:** `GET /v1/securities/{symbol}/fair-value` adds `position` (below, in or above the range) from the latest licensed close (decision 118's rule), so the licence check stays in one place.
+
+### Why, and what to check
+
+The coverage probe (2026-12-01, read-only, the 169 watchlist companies) valued 100 with this model. Of the rest: 28 have negative free cash flow, 6 are banks, about 35 lack an input or file a 20-F.
+
+On the companies with a licensed price, the median price was about 2x the base value, and most priced above the high end. A longer explicit period barely changed that. It's what a DCF on trailing cash flow says about a large-cap list, not a bug, and the assumptions were not tuned to make prices look fair.
+
+**Open for the team:**
+1. Whether these assumptions are right for the demo.
+2. Whether a peer-multiples fallback (price-to-sales for companies with negative free cash flow, price-to-book for banks) should cover the rest as `fair-value-v2`.
+3. The page's wording. Show it as an estimate with its assumptions, never as advice; S4-07's terms state that Perennial isn't financial advice.
+
+---
+
 ## Shared sentences never count the same for two companies
 
 **Status:** Accepted (CeeKay, 2026-12-01)

@@ -74,6 +74,8 @@ SENTIMENT_SOURCES: tuple[str, ...] = (
 )
 # S3-01 prices (src/services/prices): a daily snapshot per security.
 PRICE_SOURCES: tuple[str, ...] = ("daily_prices",)
+# fair-value-v1 (src/services/fair_value): a DCF range derived from fundamentals.
+FAIR_VALUE_SOURCES: tuple[str, ...] = ("fair_values",)
 # The closed source vocabulary (CHECKs, CLI, locks). Append only; lifecycle lock
 # keys are explicit per source (SOURCE_LOCK_KEYS).
 SOURCES = (
@@ -85,6 +87,7 @@ SOURCES = (
     + SCORE_SOURCES
     + SENTIMENT_SOURCES
     + PRICE_SOURCES
+    + FAIR_VALUE_SOURCES
 )
 RUN_STATUSES = ("running", "succeeded", "failed", "abandoned")
 COLLECTION_MODES = ("fixture", "file", "live", "derived")
@@ -942,6 +945,8 @@ FUNDAMENTAL_LINE_ITEMS = (
     "equity",
     "diluted_shares",
     "noninterest_expense",
+    "capex",  # fair-value-v1 (migration 0029)
+    "cash",
 )
 FUNDAMENTAL_SCORE_MODELS = ("general", "bank")
 FUNDAMENTAL_MISSING_CODES = (
@@ -1464,3 +1469,67 @@ daily_prices = Table(
 Index("ix_daily_prices_security_id", daily_prices.c.security_id)
 
 SOURCE_TABLES.update(daily_prices=daily_prices)
+
+# fair-value-v1 (src/services/fair_value): one row per security in a fundamentals
+# batch. "ok" rows carry the low/base/high per-share range and the inputs behind it;
+# "unavailable" rows carry one reason and no range.
+FAIR_VALUE_REASONS = (
+    "bank",
+    "foreign_filer",
+    "non_usd_reporting",
+    "no_operating_cash_flow",
+    "no_capex",
+    "no_shares",
+    "insufficient_history",
+    "negative_free_cash_flow",
+    "negative_equity_value",
+)
+FAIR_VALUE_ASSUMED_ZERO = ("cash", "long_term_debt")
+
+fair_values = Table(
+    "fair_values",
+    metadata,
+    _id(),
+    _batch_fk(),
+    _security_fk(),
+    Column("fiscal_year_end", Date),
+    Column("status", String(16), nullable=False),
+    Column("unavailable_reason", String(32)),
+    Column("method", String(8)),
+    Column("low", Numeric(20, 6)),
+    Column("base", Numeric(20, 6)),
+    Column("high", Numeric(20, 6)),
+    Column("currency", String(3)),
+    Column("free_cash_flow", Numeric(24, 2)),
+    Column("growth_rate", Numeric(16, 6)),
+    Column("cash", Numeric(24, 2)),
+    Column("long_term_debt", Numeric(24, 2)),
+    Column("diluted_shares", Numeric(24, 2)),
+    Column("assumed_zero", ARRAY(String(32)), nullable=False),
+    Column("model_version", String(32), nullable=False),
+    UniqueConstraint("batch_id", "security_id"),
+    CheckConstraint("status IN ('ok', 'unavailable')", name="status"),
+    CheckConstraint(
+        "unavailable_reason IS NULL OR "
+        + _in("unavailable_reason", FAIR_VALUE_REASONS),
+        name="unavailable_reason",
+    ),
+    # ok: a positive, ordered range in USD and no reason; unavailable: a reason, no range.
+    CheckConstraint(
+        "(status = 'ok' AND unavailable_reason IS NULL AND method = 'dcf'"
+        " AND currency = 'USD' AND low > 0 AND low <= base AND base <= high)"
+        " OR (status = 'unavailable' AND unavailable_reason IS NOT NULL"
+        " AND method IS NULL AND low IS NULL AND base IS NULL AND high IS NULL"
+        " AND currency IS NULL)",
+        name="range",
+    ),
+    CheckConstraint(
+        "assumed_zero <@ ARRAY["
+        + ", ".join(f"'{c}'" for c in FAIR_VALUE_ASSUMED_ZERO)
+        + "]::varchar[]",
+        name="assumed_zero",
+    ),
+)
+Index("ix_fair_values_security_id", fair_values.c.security_id)
+
+SOURCE_TABLES.update(fair_values=fair_values)

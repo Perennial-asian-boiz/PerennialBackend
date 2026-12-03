@@ -97,6 +97,21 @@ CONCEPTS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
         ("AdjustedWeightedAverageShares",),
     ),
     "noninterest_expense": (("NoninterestExpense",), ()),
+    # fair-value-v1: free cash flow (operating cash flow - capex) and cash on hand.
+    "capex": (
+        (
+            "PaymentsToAcquirePropertyPlantAndEquipment",
+            "PaymentsToAcquireProductiveAssets",
+        ),
+        ("PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities",),
+    ),
+    "cash": (
+        (
+            "CashAndCashEquivalentsAtCarryingValue",
+            "CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents",
+        ),
+        ("CashAndCashEquivalents",),
+    ),
 }
 # Duration items cover one fiscal year; the rest are balances at year end.
 FLOW_ITEMS = frozenset(
@@ -111,6 +126,7 @@ FLOW_ITEMS = frozenset(
         "operating_cash_flow",
         "diluted_shares",
         "noninterest_expense",
+        "capex",
     }
 )
 

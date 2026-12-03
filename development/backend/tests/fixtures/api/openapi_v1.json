@@ -219,6 +219,77 @@
         "summary": "Get Security"
       }
     },
+    "/v1/securities/{symbol}/fair-value": {
+      "get": {
+        "description": "A security's fair value range per share (fair-value-v1, a discounted cash\nflow over its SEC filings), the inputs and assumptions behind it, and where the\nlatest licensed close sits against it.\n\n200 with status \"unavailable\" and a reason when there is no range for it; 404\nonly for an unknown ticker.",
+        "operationId": "get_fair_value_v1_securities__symbol__fair_value_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "symbol",
+            "required": true,
+            "schema": {
+              "title": "Symbol",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FairValueResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "304": {
+            "description": "Not modified (If-None-Match matched)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "unknown_security"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "invalid_request"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "rate_limited: too many requests from this client",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds until the next request is allowed",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Get Fair Value"
+      }
+    },
     "/v1/securities/{symbol}/financials": {
       "get": {
         "description": "A security's yearly SEC EDGAR figures, with growth, margin and debt/equity (S2-04).\n\n200 with status \"unavailable\" when nothing is stored for it; 404 only for an\nunknown ticker.",
@@ -946,6 +1017,269 @@
         "claims"
       ],
       "title": "Explanation",
+      "type": "object"
+    },
+    "FairValueInputs": {
+      "properties": {
+        "assumed_zero": {
+          "description": "Inputs not reported, counted as 0",
+          "items": {
+            "type": "string"
+          },
+          "title": "Assumed Zero",
+          "type": "array"
+        },
+        "cash": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Cash"
+        },
+        "diluted_shares": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Diluted Shares"
+        },
+        "free_cash_flow": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Operating cash flow - capex",
+          "title": "Free Cash Flow"
+        },
+        "growth_rate": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Starting growth, capped",
+          "title": "Growth Rate"
+        },
+        "long_term_debt": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Long Term Debt"
+        }
+      },
+      "required": [
+        "free_cash_flow",
+        "growth_rate",
+        "cash",
+        "long_term_debt",
+        "diluted_shares",
+        "assumed_zero"
+      ],
+      "title": "FairValueInputs",
+      "type": "object"
+    },
+    "FairValueResponse": {
+      "properties": {
+        "api_version": {
+          "examples": [
+            "v1"
+          ],
+          "title": "Api Version",
+          "type": "string"
+        },
+        "as_of": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The fiscal year end of the inputs",
+          "title": "As Of"
+        },
+        "assumptions": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Assumptions"
+        },
+        "base": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Base"
+        },
+        "currency": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "examples": [
+            "USD"
+          ],
+          "title": "Currency"
+        },
+        "high": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "High"
+        },
+        "inputs": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/FairValueInputs"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "low": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Low"
+        },
+        "method": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "examples": [
+            "dcf"
+          ],
+          "title": "Method"
+        },
+        "model_version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "examples": [
+            "fair-value-v1"
+          ],
+          "title": "Model Version"
+        },
+        "position": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "below, in or above: the latest licensed close against the range",
+          "title": "Position"
+        },
+        "price_as_of": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The trading day of that close",
+          "title": "Price As Of"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Only when unavailable: why there is no range",
+          "title": "Reason"
+        },
+        "status": {
+          "description": "ok, or unavailable with a reason",
+          "title": "Status",
+          "type": "string"
+        },
+        "symbol": {
+          "description": "The canonical ticker",
+          "title": "Symbol",
+          "type": "string"
+        }
+      },
+      "required": [
+        "api_version",
+        "symbol",
+        "status",
+        "model_version",
+        "method",
+        "as_of",
+        "currency",
+        "low",
+        "base",
+        "high",
+        "position",
+        "price_as_of",
+        "inputs",
+        "assumptions"
+      ],
+      "title": "FairValueResponse",
       "type": "object"
     },
     "FinancialYear": {

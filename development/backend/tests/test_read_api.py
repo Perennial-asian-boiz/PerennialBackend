@@ -107,6 +107,27 @@ COLUMNS = {
         "currency",
         "provider",
     ),
+    # fair-value-v1 (0029): the range and every input behind it.
+    "fair_values": (
+        "id",
+        "batch_id",
+        "security_id",
+        "fiscal_year_end",
+        "status",
+        "unavailable_reason",
+        "method",
+        "low",
+        "base",
+        "high",
+        "currency",
+        "free_cash_flow",
+        "growth_rate",
+        "cash",
+        "long_term_debt",
+        "diluted_shares",
+        "assumed_zero",
+        "model_version",
+    ),
 }
 PUBLICATION_KEYS = {
     "id",
@@ -1030,6 +1051,7 @@ def test_every_v1_route_uses_the_helper_exactly_once(engine, fixture_path, group
                 "/v1/market-status",
                 "/v1/securities",
                 "/v1/securities/{symbol}",
+                "/v1/securities/{symbol}/fair-value",  # fair-value-v1
                 "/v1/securities/{symbol}/financials",  # S2-04
                 "/v1/securities/{symbol}/price",  # S3-01
                 "/v1/securities/{symbol}/score",  # Sprint 2 (S2-01..03)
@@ -1129,6 +1151,7 @@ def test_v1_routes_are_exactly_the_r1_reads_and_market_status():
         "/v1/securities/{symbol}/sentiment/trend": ["GET"],  # S3-02 AC2
         "/v1/securities/{symbol}/sentiment/articles": ["GET"],  # S3-02 AC3
         "/v1/securities/{symbol}/price": ["GET"],  # S3-01
+        "/v1/securities/{symbol}/fair-value": ["GET"],  # fair-value-v1
     }
     assert callable(create_app)
 

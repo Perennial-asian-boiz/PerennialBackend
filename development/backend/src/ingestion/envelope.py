@@ -229,3 +229,18 @@ ENVELOPE_KEYS.update(
         "errors_count",
     ),
 )
+
+# fair-value-v1 (derived from fundamentals): the rule's assumptions and counts.
+ENVELOPE_KEYS.update(
+    fair_values=(
+        "model_version",
+        "years",
+        "terminal_growth",
+        "growth_cap",
+        "scenarios",
+        "input_batch_id",
+        "universe",
+        "valued",
+        "unavailable_count",
+    ),
+)

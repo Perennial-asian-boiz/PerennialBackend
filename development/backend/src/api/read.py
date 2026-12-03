@@ -42,7 +42,8 @@ from sqlalchemy.engine import Connection, Engine
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
-from src.api import financials, market_status, price, sentiment
+from src.api import fair_value, financials, market_status, price, sentiment
+from src.api.fair_value import FairValueResponse
 from src.api.financials import FinancialsResponse
 from src.api.price import PriceResponse
 from src.api.rate_limit import (
@@ -1061,6 +1062,35 @@ def get_price(symbol: str, request: Request) -> Response:
         if found is None:
             raise APIError(404, "unknown_security", "no security has that ticker")
         served, etag = price.served(conn, int(found.id), today)
+    headers = {"ETag": etag, "Cache-Control": "no-cache"}
+    if _etag_matches(request.headers.get("if-none-match"), etag):
+        return Response(status_code=304, headers=headers)
+    body = {"api_version": API_VERSION, "symbol": found.symbol, **served}
+    return CanonicalJSONResponse(body, headers=headers)
+
+
+@router.get(
+    "/securities/{symbol}/fair-value",
+    response_model=FairValueResponse,
+    responses=SCORE_RESPONSES,
+)
+def get_fair_value(symbol: str, request: Request) -> Response:
+    """A security's fair value range per share (fair-value-v1, a discounted cash
+    flow over its SEC filings), the inputs and assumptions behind it, and where the
+    latest licensed close sits against it.
+
+    200 with status "unavailable" and a reason when there is no range for it; 404
+    only for an unknown ticker.
+    """
+    wanted = symbol.strip().upper()
+    if not _TICKER.fullmatch(wanted):
+        raise APIError(422, "invalid_request", "symbol is not a valid ticker")
+    today = market_status.now().astimezone(market_status.ET).date()
+    with read_transaction(_engine(request)) as conn:
+        found = _security(conn, wanted)
+        if found is None:
+            raise APIError(404, "unknown_security", "no security has that ticker")
+        served, etag = fair_value.served(conn, int(found.id), today)
     headers = {"ETag": etag, "Cache-Control": "no-cache"}
     if _etag_matches(request.headers.get("if-none-match"), etag):
         return Response(status_code=304, headers=headers)
