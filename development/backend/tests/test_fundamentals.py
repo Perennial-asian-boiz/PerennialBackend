@@ -3,7 +3,7 @@
 from datetime import date, timedelta
 
 import pytest
-from sqlalchemy import insert, select
+from sqlalchemy import insert, select, text
 from src.db import models
 from src.db.queries import batch_rows
 from src.ingestion import collectors
@@ -15,6 +15,8 @@ from src.services.fundamentals.job import (
     collect_fundamentals,
     run_fundamentals,
 )
+from test_d114_article_summary import migrate, scratch, version  # noqa: F401
+
 from src.services.fundamentals.scoring import (
     ScoreRule,
     adjusted_score,
@@ -380,6 +382,55 @@ def test_a_failed_collection_keeps_the_last_good_batch_for_scoring(engine, monke
     assert bad.results["fundamentals"].error_code == "partial_collection"
     assert bad.results["fundamental_scores"].succeeded
     assert bad.results["fundamental_scores"].batch_id == good.results["fundamental_scores"].batch_id
+
+
+@pytest.mark.db
+def test_v2_scores_store_their_growth_window(engine, monkeypatch):
+    seed(engine, "ZZGN", "ZZBK")
+    monkeypatch.setattr(job, "current_universe", lambda conn: Universe(["ZZBK", "ZZGN"], {}, {}))
+    run = run_fundamentals(engine, Client({"ZZGN": 1, "ZZBK": 2}, {1: GENERAL_FACTS, 2: BANK_FACTS}))
+    with engine.connect() as conn:
+        stored = batch_rows(conn, "fundamental_scores", run.results["fundamental_scores"].batch_id)
+    assert {r["symbol"]: (r["score_version"], r["growth_years"]) for r in stored} == {
+        "ZZBK": ("fundamentals-v2", 3), "ZZGN": ("fundamentals-v2", 3)}
+
+
+# ── migration 0029: up and down on a database of its own ─
+
+
+def _growth_years_column(target):
+    with target.connect() as conn:
+        return conn.execute(text(
+            "SELECT count(*) FROM information_schema.columns WHERE table_schema = 'perennial'"
+            " AND table_name = 'fundamental_scores' AND column_name = 'growth_years'")).scalar() == 1
+
+
+@pytest.mark.db
+def test_without_v2_scores_the_downgrade_drops_growth_years_and_upgrades_again(scratch):  # noqa: F811
+    migrate(scratch, "0029")
+    assert _growth_years_column(scratch)
+    migrate(scratch, "0028", down=True)
+    assert version(scratch) == "0028" and not _growth_years_column(scratch)
+    migrate(scratch, "0029")
+    assert version(scratch) == "0029" and _growth_years_column(scratch)
+
+
+@pytest.mark.db
+def test_while_v2_scores_are_stored_the_downgrade_refuses(scratch, monkeypatch):  # noqa: F811
+    migrate(scratch, "0029")
+    seed(scratch, "ZZGN")
+    monkeypatch.setattr(job, "current_universe", lambda conn: Universe(["ZZGN"], {}, {}))
+    assert run_fundamentals(scratch, Client({"ZZGN": 1}, {1: GENERAL_FACTS})).succeeded
+    with pytest.raises(RuntimeError, match="fundamentals-v2 scores are stored"):
+        migrate(scratch, "0028", down=True)
+    assert version(scratch) == "0029" and _growth_years_column(scratch)
+    # The deliberate rollback: clear the windows, then downgrade; the rows stay.
+    with scratch.begin() as conn:
+        conn.execute(text("UPDATE perennial.fundamental_scores SET growth_years = NULL"))
+    migrate(scratch, "0028", down=True)
+    assert version(scratch) == "0028"
+    with scratch.connect() as conn:
+        assert conn.execute(text("SELECT count(*) FROM perennial.fundamental_scores")).scalar() == 1
 
 
 @pytest.mark.db
