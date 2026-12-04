@@ -759,6 +759,7 @@ class FundamentalScore(SourceRecord):
         "piotroski_score",
         "piotroski_signals",
         "score_version",
+        "growth_years",
     )
 
     fiscal_year_end: OptionalDate = None
@@ -777,6 +778,8 @@ class FundamentalScore(SourceRecord):
     piotroski_score: Optional[int] = Field(default=None, ge=0, le=9, strict=True)
     piotroski_signals: int = Field(ge=0, le=9, strict=True)
     score_version: Annotated[str, BeforeValidator(_text_validator(32, required=True))]
+    # fundamentals-v2: the years revenue_growth_3y was measured over; NULL under v1.
+    growth_years: Optional[int] = Field(default=None, ge=1, le=3, strict=True)
 
     @field_validator("model")
     @classmethod

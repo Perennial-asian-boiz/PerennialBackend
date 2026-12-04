@@ -132,6 +132,9 @@ ENVELOPE_KEYS.update(
         "bank_limits",
         "min_measures",
         "max_margin",
+        "growth_years",  # fundamentals-v2
+        "history_floor",
+        "deep_loss_growth_cap",
         "input_batch_id",
     ),
 )

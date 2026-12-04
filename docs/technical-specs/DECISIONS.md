@@ -10,6 +10,57 @@ reader can see *why*, not that the decision is final.
 
 ---
 
+## Fundamentals for short histories (fundamentals-v2)
+
+**Status:** Proposed (2026-12-02)
+**Date:** 2026-12-02
+**Code:** `development/backend/src/services/fundamentals/scoring.py`, migration 0029 (`fundamental_scores.growth_years`)
+
+### Decision
+
+Young companies get a fundamentals score, and therefore a Confidence Score. Three rule changes, versioned `fundamentals-v2`:
+
+1. **Growth window.** Revenue growth is measured over the longest window the filings allow, 3 years down to 1. `growth_years` stores the window.
+2. **History factor.** The fundamentals score is the weighted points × `0.5 + 0.5 × growth_years / 3`: ×0.67 with 1 year of growth, ×0.83 with 2, ×1 with 3. A company with 3 years scores exactly as under v1.
+3. **Deep losses cap growth instead of dropping it.** Below −100% operating margin, growth counts but earns at most 50 points.
+
+The Confidence Score blend (score-v1) is unchanged: fundamentals stay mandatory, and the ±15 sentiment cap still holds by construction.
+
+### Why
+
+- **The gap:** v1 needed 3-year growth or a margin trend, and dropped growth whenever losses exceeded revenue. Recent listings such as Kodiak AI (KDK, SPAC merger in 2025, three annual reports) had only one measure left, so their Confidence Score showed "unavailable". In the 2026-10-21 prototype run, 8 of the 20 unscored companies were `not_enough_data`: 7 with a short history (ACHR, FIG, JOBY, KDK, PRME, QSI, WRD) and BMNR, which had growth but too few other measures. Many are in the Affordable & Growing bucket the product is built for.
+- **More history earns more of the points:** a score built on 1 year of growth is less certain than one built on 3. The factor scales toward 0 rather than toward a neutral 50, so a short record never lifts a weak company. Strong growth still shows: 50% growth at a 20% margin scores 56, 70 and 84 with 1, 2 and 3 years.
+- **Honest, not flattering:** a scored young company can score low. KDK (revenue $16.9M → $14.9M → $3.8M, losses many times revenue) scores 0 on fundamentals, so its Confidence Score comes from sentiment alone (about 15).
+- **Recomputable:** the stored measures, `growth_years` and the rule in the batch envelope reproduce every score (`adjusted_score(breakdown(row), row["growth_years"])`).
+
+### Results on real filings (SEC companyfacts, 2026-12-02)
+
+| Ticker | v1 | v2 | Why |
+|---|---|---|---|
+| KDK | none | 0.0 | Revenue −52.7%/yr over 2 years, margin −2,966% |
+| ACHR | none | none | No revenue before 2025: growth can't be measured yet |
+| JOBY | none | 26.0 | +620%/yr over 2 years, growth capped (deep losses) |
+| WRD | none | 0.0 | Revenue shrinking, deep losses |
+| PRME | none | 20.8 | +55% over 1 year, growth capped |
+| QSI | none | 26.0 | +50%/yr over 2 years, growth capped |
+| FIG | none | 26.0 | +44.6%/yr, growth capped at −122% margin |
+| BMNR | none | 31.2 | Had 3-year growth; v1 dropped it for deep losses |
+| CRCL / CRWV / BLSH | 19.8 / 22.9 / 42.9 | 47.4 / 51.2 / 59.5 | 2-year growth now counts |
+| GH / TSLA / NVDA / JPM | 57.2 / 28.6 / 88.0 / 67.3 | unchanged | Full history: factor 1 |
+
+### Known limit: deep-loss companies all look alike
+
+Every deep-loss company bottoms out at the same floor: margins below −20% earn 0 points, the margin trend is dropped beyond ±100%, and growth is capped. Replaying first public years shows the cost. Rocket Lab in 2021 ($62M revenue, −164% margin) and Virgin Orbit in 2021 ($7M, −2,320%, later bankrupt) both score 20.8. Palantir in 2020 ($1.1B, −107% margin from IPO stock compensation) scores 26.0, as Figma does today.
+
+At listing, the later winners differed on signals v2 doesn't use: revenue scale, losses of about 1–2× revenue rather than 20–300×, losses shrinking fast, and positive gross margin. A follow-up early-stage model (alongside the general and bank models) should score those on log scales. It should be validated on the whole 2020–2022 SPAC/IPO class, not fitted to the two winners. v2 is still a step forward: these companies are visible, and none scores higher than its filings support.
+
+### Open questions
+
+- Is a floor of 0.5 right? It is a starting point; the Piotroski rank check proposed under "Confidence Score composition" can test it.
+- Should any revenue decline still earn 0 growth points? A −5% year and a −75% year score the same; moving the 0-point limit to about −30% would separate them.
+
+---
+
 ## Shared sentences never count the same for two companies
 
 **Status:** Accepted (CeeKay, 2026-12-01)
