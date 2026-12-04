@@ -86,8 +86,14 @@ CONCEPTS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
         ("StockholdersEquity",),
         ("EquityAttributableToOwnersOfParent", "Equity"),
     ),
+    # A company with nothing dilutive reports one count: basic and diluted are the
+    # same (XOM since 2014, BRK.B). The diluted count wins in any year it's reported.
     "diluted_shares": (
-        ("WeightedAverageNumberOfDilutedSharesOutstanding",),
+        (
+            "WeightedAverageNumberOfDilutedSharesOutstanding",
+            "WeightedAverageNumberOfShareOutstandingBasicAndDiluted",
+            "WeightedAverageNumberOfSharesOutstandingBasic",
+        ),
         ("AdjustedWeightedAverageShares",),
     ),
     "noninterest_expense": (("NoninterestExpense",), ()),
