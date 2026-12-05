@@ -55,7 +55,8 @@ def record(**changes):
 
 
 def test_daily_prices_is_the_newest_source_with_its_own_lock_key():
-    assert models.SOURCES[-1] == "daily_prices"
+    # S4-01's news_events (0030) came after it.
+    assert models.SOURCES[-2:] == ("daily_prices", "news_events")
     assert SOURCE_LOCK_KEYS["daily_prices"] == 170026
     assert len(set(SOURCE_LOCK_KEYS.values())) == len(SOURCE_LOCK_KEYS)
 

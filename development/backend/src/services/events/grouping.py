@@ -68,9 +68,11 @@ class ArticleRow:
 
 @dataclass(frozen=True)
 class Story:
-    """One article, with every ticker it is stored for. article_ids are the
-    news_articles rows behind it."""
+    """One article, with every ticker it is stored for. article_id is the
+    news_articles row shown for it (its earliest copy's first row); article_ids
+    are all the rows behind it."""
 
+    article_id: int
     finnhub_id: int
     url: str
     headline: str
@@ -132,6 +134,7 @@ def stories(rows: Iterable[ArticleRow]) -> list[Story]:
         every = [r for copy in copies for r in copy]
         out.append(
             Story(
+                article_id=head.id,
                 finnhub_id=head.finnhub_id,
                 url=head.url,
                 headline=head.headline,
@@ -320,5 +323,10 @@ def build(
 ) -> list[Event]:
     """The listed events for the week before now, in rank order."""
     items = without_roundups(stories(in_window(rows, now)))
-    vectors = np.asarray(embed([s.text for s in items])) if items else np.zeros((0, 1))
+    vectors = as_matrix(embed([s.text for s in items]) if items else [])
     return [e for e in group(items, vectors, threshold) if listed(e)]
+
+
+def as_matrix(vectors: Sequence[Sequence[float]]) -> np.ndarray:
+    """The embedder's output as one row per text (an empty one for none)."""
+    return np.asarray(vectors, dtype=float) if len(vectors) else np.zeros((0, 1))

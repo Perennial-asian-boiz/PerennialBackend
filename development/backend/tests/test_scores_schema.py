@@ -1315,10 +1315,13 @@ def test_db5_api_reads_only_the_served_columns(engine, groups):  # noqa: F811
             _denied(conn, f"SELECT * FROM perennial.{table}")
         for table in (  # S3-02 grants ticker_sentiment by column (test_sentiment_breakdown)
             "fundamental_scores",
-            "source_batches",
             "run_dependencies",
         ):
             _denied(conn, f"SELECT 1 FROM perennial.{table} LIMIT 1")
+        # S4-01 (decision 122) grants source_batches' id, source, record_count and
+        # imported_at, so the API can tell the newest events batch; never its payload.
+        for column in ("payload", "content_hash", "hash_version", "source_as_of"):
+            _denied(conn, f"SELECT {column} FROM perennial.source_batches LIMIT 1")
 
 
 @pytest.mark.db

@@ -114,6 +114,7 @@ files = [
     "development/backend/src/api/dashboard.py",
     "development/backend/src/api/dashboard_fixture.py",
     "development/backend/src/api/financials.py",
+    "development/backend/src/api/insights.py",
     "development/backend/src/api/price.py",
     "development/backend/src/api/market_status.py",
     "development/backend/src/api/rate_limit.py",

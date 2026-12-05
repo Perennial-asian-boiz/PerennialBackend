@@ -384,6 +384,30 @@ The top 5 news articles behind a security's current Sentiment Pulse reading (S3-
 
 The route reads only `ticker_sentiment(id, batch_id, security_id, tallied_on)`, `ticker_sentiment_items(id, ticker_sentiment_id, kind, news_article_id, label, weight)` and `news_articles(id, headline, outlet, url, published_at)`: never an article's summary, `finnhub_id`, `match_rule` or `content_hash`, nor any score.
 
+## `GET /v1/insights/events`
+
+This week's top company news events for the Insights page (S4-01). The nightly events job (`src/services/events/job.py`, rule `events-v1`) groups the last 7 days of Finnhub company news into events and stores them as one `news_events` batch, which names the `news_articles` batch it read in `run_dependencies`.
+
+- **Which events:** the newest `news_events` batch (only successful runs store one), its first 5 by rank. Events rank by distinct outlets (as Finnhub names them), then articles, then the newest article. An event needs at least 3 articles from 2 outlets; roundups tagged to more than 4 companies never count. There is no filler: fewer qualifying events means fewer in the list.
+- **Each event:** `title` is one of its articles' headlines, word for word, and `title_url` that article's link. `symbols` are the tickers its articles are stored for, `article_count` / `outlet_count` its counts, `first_published_at` / `last_published_at` its date range (at most 2 days apart), and `articles` its stories oldest first (`headline`, `outlet`, `url`, `published_at`).
+- **Freshness:** `as_of` is when the batch was built. `"stale": true` once it is more than 48 hours old (the page shows a notice). After 7 days, `"status": "unavailable", "reason": "expired"` with no events; with no batch at all, `"reason": "no_run"`. A newest batch with no event is `"status": "ok"` with `"events": []`, never the week before.
+- **Headers:** `Cache-Control: no-cache` and an `ETag` that changes with the batch and its freshness; `304` on a matching `If-None-Match`. The `read` rate-limit bucket.
+
+```json
+{"api_version": "v1", "status": "ok", "reason": null, "as_of": "2026-12-07T17:31:02+00:00",
+ "stale": false, "rule_version": "events-v1", "window_days": 7, "limit": 5,
+ "events": [{"rank": 1, "title": "Nvidia board ousts CEO Jensen Huang",
+             "title_url": "https://finnhub.io/api/news?id=123", "symbols": ["NVDA"],
+             "article_count": 9, "outlet_count": 4,
+             "first_published_at": "2026-12-01T13:05:00+00:00",
+             "last_published_at": "2026-12-02T20:40:00+00:00",
+             "articles": [{"headline": "Nvidia board ousts CEO Jensen Huang", "outlet": "Reuters",
+                           "url": "https://finnhub.io/api/news?id=123",
+                           "published_at": "2026-12-01T13:05:00+00:00"}, "..."]}, "... up to 5 ..."]}
+```
+
+The route reads only `news_events` (never `row_number`), `news_event_articles`, `news_articles(id, headline, outlet, url, published_at)` and `source_batches(id, source, record_count, imported_at)` (to find the newest events batch even when it holds no event; never `payload` or `content_hash`).
+
 ## `GET /v1/market-status`
 
 Whether the US stock market (the NYSE calendar, `XNYS`) is in regular hours, and its next open and close (S1-11). It's public, touches no database and takes no input: query parameters and headers don't change the answer. Unlike the other routes, its body has no `api_version`.

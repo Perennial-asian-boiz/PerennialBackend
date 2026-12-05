@@ -5,7 +5,7 @@ holds exactly what provisioning grants, on the objects it grants. So startup als
 refuses, with the one fixed error:
 - any privilege on a view, materialized view or foreign table in perennial, SELECT
   included (a view runs with its owner's privileges: SELECT on a superuser-owned view
-  over source_batches hands over data provisioning withholds)
+  over ingestion_runs hands over data provisioning withholds)
 - EXECUTE on any function in perennial, whether granted or held through PUBLIC's
   default (built-in pg_catalog functions, and other schemas, are out of scope)
 - REFERENCES, table or column, on perennial
@@ -29,7 +29,7 @@ from test_read_api import (  # noqa: F401  (groups: pytest fixture)
 
 @pytest.fixture
 def owner_objects(engine):
-    """A view, a materialized view (over source_batches, which the API can't read), a
+    """A view, a materialized view (over ingestion_runs, which the API can't read), a
     foreign table and a function in perennial, all superuser-owned. The function's
     default PUBLIC EXECUTE is revoked, so only a deliberate grant reaches it."""
     suffix = secrets.token_hex(4)
@@ -42,9 +42,9 @@ def owner_objects(engine):
     }
     wrapper = f"ra_fdw_{suffix}"
     with engine.begin() as conn:
-        conn.execute(text(f"CREATE VIEW {objects['view']} AS SELECT id, source FROM perennial.source_batches"))
+        conn.execute(text(f"CREATE VIEW {objects['view']} AS SELECT id, source FROM perennial.ingestion_runs"))
         conn.execute(text(f"CREATE MATERIALIZED VIEW {objects['matview']} AS"
-                          " SELECT id FROM perennial.source_batches"))
+                          " SELECT id FROM perennial.ingestion_runs"))
         conn.execute(text(f"CREATE FOREIGN DATA WRAPPER {wrapper}"))
         conn.execute(text(f"CREATE SERVER {wrapper}_server FOREIGN DATA WRAPPER {wrapper}"))
         conn.execute(text(f"CREATE FOREIGN TABLE {objects['foreign']} (id bigint) SERVER {wrapper}_server"))

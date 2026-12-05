@@ -50,10 +50,11 @@ IMMUTABLE += ("daily_prices",)  # S3-01 price snapshots
 MUTABLE += ("article_scoring_attempts",)
 DELETABLE = ("article_scoring_attempts",)
 IMMUTABLE += ("ticker_sentiment_items",)  # S3-02 (0026): each tally's counted items
+IMMUTABLE += ("news_events", "news_event_articles")  # S4-01 (0030): top news events
 TABLES = (*IMMUTABLE, *MUTABLE, *REFERENCE, "securities")
 # M5 read API (perennial_api): published data only, never raw source tables,
 # runs or operator text; the exceptions are fundamentals' reported line items
-# (decision 113) and the Sentiment Pulse's ticker_sentiment columns, items and top articles' news_articles columns (S3-02), and daily_prices' price snapshot (decision 118). The API_COLUMNS grants are column-level, so code selects columns.
+# (decision 113) and the Sentiment Pulse's ticker_sentiment columns, items and top articles' news_articles columns (S3-02), and daily_prices' price snapshot (decision 118), and S4-01's news events with the batch ids that order them. The API_COLUMNS grants are column-level, so code selects columns.
 API_TABLES = ("publications", "current_publication", "securities", "security_identifiers", "current_scores")
 API_COLUMNS = {
     # S1-12: the stored summary it serves; never summary_grade or description_digest.
@@ -82,6 +83,12 @@ API_COLUMNS = {
     # S3-01: the price endpoint (decision 118); never row_number or quoted_at.
     "daily_prices": ("id", "batch_id", "security_id", "trading_date", "close", "previous_close", "high_52w",
                      "high_52w_date", "low_52w", "low_52w_date", "currency", "provider"),
+    # S4-01 (0030) Insights: the events and their stories; never row_number.
+    "news_events": ("id", "batch_id", "rank", "title", "title_url", "symbols", "article_count", "outlet_count",
+                    "first_published_at", "last_published_at", "rule_version", "built_at"),
+    "news_event_articles": ("id", "news_event_id", "news_article_id", "position"),
+    # S4-01 AC4/AC5: which events batch is newest, even one with no event; never payload or content_hash.
+    "source_batches": ("id", "source", "record_count", "imported_at"),
 }
 # What the S1-12 summary job (importer) may write on company_profiles.
 SUMMARY_COLUMNS = ("summary", "summary_grade", "summary_status", "summary_source_name",

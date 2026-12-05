@@ -10,6 +10,43 @@ reader can see *why*, not that the decision is final.
 
 ---
 
+## Top company news events (events-v1)
+
+**Status:** Proposed (2026-12-05, S4-01; threshold pending the check)
+**Date:** 2026-12-05 (decision 122)
+**Code:** `development/backend/src/services/events/` (`grouping.py`, `embedder.py`, `job.py`), migration 0030 (`news_events`, `news_event_articles`), `development/backend/src/api/insights.py` (`GET /v1/insights/events`)
+**Check:** `development/backend/scripts/check_event_threshold.py`, labelled set `development/backend/tests/fixtures/events/same_story_pairs_v1.json`
+
+### Decision
+
+The Insights page shows the week's top company news events instead of GDELT theme spikes (S4-01 rewritten 2026-12-04). The GDELT tables stay in the backend; showing them is out of scope.
+
+A nightly derived run groups the last 7 days of stored Finnhub company news (`news_articles`) into events with a free local embedding model, `sentence-transformers/all-MiniLM-L6-v2` at a pinned revision. There is no paid API and no LLM. The run names the news batch it read in `run_dependencies`. Rule `events-v1`:
+
+1. **Stories.** Rows with the same Finnhub id are one story tagged to all their tickers. Same-outlet copies with the same headline fold into the earliest copy.
+2. **Roundups.** Stories tagged to more than 4 companies are left out.
+3. **Links.** Two stories may join only if they **share a ticker** and their cosine similarity (headline + summary) is at least the threshold.
+4. **Events.** Average linkage over linkable pairs. No event spans more than **2 days**, so a developing story becomes separate events (S4-01 Q2).
+5. **Title.** The member headline closest to the group's centre, ties going to the earliest (Q3). It is always a real headline.
+6. **Listing.** At least 3 stories from 2 outlets. Events rank by distinct outlets (as Finnhub names them), then stories, then the newest story (Q5). There's no filler.
+
+The page shows the newest batch: with a notice once it is over 48 hours old, and the empty state once it is over 7 days old (Q4).
+
+### Why
+
+- **Sharing a ticker:** MiniLM reads "Apple beats estimates" and "Microsoft beats estimates" as near-identical. Requiring a shared ticker keeps them apart. A story tagged to both companies can still join them.
+- **Two days:** an event's title must fit every article under it. "Ousts CEO" on Monday and "reinstates CEO" on Thursday are two stories.
+- **Embeddings, not an LLM:** they are free, deterministic and run on the sentiment worker's CPU next to FinBERT. Titles are real headlines, so nothing on the page is generated text.
+- **The read API sees `source_batches(id, source, record_count, imported_at)`:** a run that lists no event stores an empty batch. The API needs that batch's id and time to show the empty state rather than the week before. It still never sees `payload`, `content_hash`, `ingestion_runs` or `run_dependencies`.
+- **Outlets as Finnhub names them:** recovering the real publisher behind aggregators (Yahoo) needs per-site parsing that is fragile. Ties are broken by article count.
+
+### Open
+
+- The similarity threshold (0.55 until the check runs) and the model revision are pinned from `check_event_threshold.py` (pass: at least 85% of the 48 labelled pairs right).
+- Go/no-go on staging data by 2026-12-08. On a no-go, S4-01 falls back to its GDELT version.
+
+---
+
 ## Fundamentals for short histories (fundamentals-v2)
 
 **Status:** Proposed (2026-12-02)
