@@ -12,7 +12,7 @@ reader can see *why*, not that the decision is final.
 
 ## Top company news events (events-v1)
 
-**Status:** Proposed (2026-12-05, S4-01; threshold pending the check)
+**Status:** Proposed (2026-12-05, S4-01; threshold checked 2026-12-05)
 **Date:** 2026-12-05 (decision 122)
 **Code:** `development/backend/src/services/events/` (`grouping.py`, `embedder.py`, `job.py`), migration 0030 (`news_events`, `news_event_articles`), `development/backend/src/api/insights.py` (`GET /v1/insights/events`)
 **Check:** `development/backend/scripts/check_event_threshold.py`, labelled set `development/backend/tests/fixtures/events/same_story_pairs_v1.json`
@@ -42,7 +42,7 @@ The page shows the newest batch: with a notice once it is over 48 hours old, and
 
 ### Open
 
-- The similarity threshold (0.55 until the check runs) and the model revision are pinned from `check_event_threshold.py` (pass: at least 85% of the 48 labelled pairs right).
+- **Check result (run locally by CeeKay, 2026-12-05):** MiniLM @`1110a243fdf4706b3f48f1d95db1a4f5529b4d41`, best threshold 0.61, 46 of 48 pairs right (95.8%, bar 85%), PASS. Same-story cosines go as low as 0.61 (median 0.75); different-story cosines have a median of 0.36. The two misses are covered by other rule steps: "ousts" vs "reinstates" (0.84) by the 2-day window, and Microsoft vs Alphabet beating estimates (0.71) by the shared-ticker rule.
 - Go/no-go on staging data by 2026-12-08. On a no-go, S4-01 falls back to its GDELT version.
 
 ---

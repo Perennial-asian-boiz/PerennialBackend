@@ -13,9 +13,8 @@ from collections.abc import Sequence
 from src.services.events.grouping import Embedder
 
 MODEL_NAME = "sentence-transformers/all-MiniLM-L6-v2"
-# None until scripts/check_event_threshold.py has been run on the labelled pairs;
-# paste the revision it prints here. The job refuses to run unpinned.
-MODEL_REVISION: str | None = None
+# main as of 2026-12-05; checked by scripts/check_event_threshold.py (PASS, 95.8%).
+MODEL_REVISION: str | None = "1110a243fdf4706b3f48f1d95db1a4f5529b4d41"
 MAX_TOKENS = 256  # what the model was trained on; longer text is cut
 BATCH_SIZE = 64
 

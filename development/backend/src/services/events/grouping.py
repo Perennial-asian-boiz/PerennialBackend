@@ -44,9 +44,11 @@ ROUNDUP_MAX_COMPANIES = 4
 LINK_WINDOW = timedelta(days=2)
 MIN_ARTICLES = 3
 MIN_OUTLETS = 2
-# Placeholder until scripts/check_event_threshold.py picks the value on the
-# hand-labelled pairs; the check's result replaces it.
-SIMILARITY_THRESHOLD = 0.55
+# Picked by scripts/check_event_threshold.py on the 48 hand-labelled pairs
+# (2026-12-05, MiniLM @1110a243): 0.61 gets 46 of 48 right (95.8%). Its two
+# misses are what steps 3 and 4 handle: "ousts" vs "reinstates" a week apart
+# (the 2-day window) and Microsoft vs Alphabet beating estimates (no shared ticker).
+SIMILARITY_THRESHOLD = 0.61
 
 # texts -> one vector per text
 Embedder = Callable[[Sequence[str]], Sequence[Sequence[float]]]

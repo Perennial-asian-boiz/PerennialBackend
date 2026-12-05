@@ -458,3 +458,11 @@ def test_check_fails_and_lists_misses_when_pairs_overlap():
     assert report["best_accuracy"] == 0.5
     assert report["passed"] is False
     assert len(report["misses_at_best"]) == 1
+
+
+def test_the_checked_model_and_threshold_are_pinned():
+    # scripts/check_event_threshold.py, 2026-12-05: PASS at 0.61 (46 of 48 pairs).
+    import re
+
+    assert re.fullmatch(r"[0-9a-f]{40}", embedder.MODEL_REVISION or "")
+    assert g.SIMILARITY_THRESHOLD == 0.61
