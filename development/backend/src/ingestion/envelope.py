@@ -232,3 +232,23 @@ ENVELOPE_KEYS.update(
         "errors_count",
     ),
 )
+
+# S4-01 events: the rule and its settings, what was read and what was left out.
+ENVELOPE_KEYS.update(
+    news_events=(
+        "rule_version",
+        "embedding_model",
+        "similarity_threshold",
+        "window_days",
+        "link_window_days",
+        "roundup_max_companies",
+        "min_articles",
+        "min_outlets",
+        "input_batch_id",
+        "articles_read",
+        "stories",
+        "roundups_left_out",
+        "groups",
+        "events_listed",
+    ),
+)

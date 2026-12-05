@@ -1,5 +1,42 @@
 {
   "paths": {
+    "/v1/insights/events": {
+      "get": {
+        "description": "This week's top company news events (S4-01): up to 5 events from the newest\nnews_events batch, ranked by distinct outlets, then articles, then the newest\narticle. Each has its title (one of its headlines, word for word), the tickers\nit names, its article and outlet counts, its date range and its articles\n(headline, outlet, link, date), with the batch's as-of time and rule version.\n\nstatus \"ok\" with no events when the newest run found none; stale true once\nthe events are over 48 hours old; status \"unavailable\" (no_run, expired) when\nthere is no batch or it is over 7 days old.",
+        "operationId": "get_insights_events_v1_insights_events_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InsightsEventsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "rate_limited: too many requests from this client",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds until the next request is allowed",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Get Insights Events"
+      }
+    },
     "/v1/market-status": {
       "get": {
         "description": "Whether the US stock market is in regular hours, and its next open and\nclose (S1-11). No database; cached until at most the next transition.",
@@ -887,6 +924,37 @@
       "title": "ErrorBody",
       "type": "object"
     },
+    "EventArticle": {
+      "properties": {
+        "headline": {
+          "title": "Headline",
+          "type": "string"
+        },
+        "outlet": {
+          "description": "The outlet as Finnhub names it",
+          "title": "Outlet",
+          "type": "string"
+        },
+        "published_at": {
+          "description": "ISO 8601 UTC",
+          "title": "Published At",
+          "type": "string"
+        },
+        "url": {
+          "description": "Link to the original article",
+          "title": "Url",
+          "type": "string"
+        }
+      },
+      "required": [
+        "headline",
+        "outlet",
+        "url",
+        "published_at"
+      ],
+      "title": "EventArticle",
+      "type": "object"
+    },
     "Explanation": {
       "properties": {
         "as_of": {
@@ -1137,6 +1205,85 @@
       "title": "FinancialsResponse",
       "type": "object"
     },
+    "InsightsEventsResponse": {
+      "properties": {
+        "api_version": {
+          "examples": [
+            "v1"
+          ],
+          "title": "Api Version",
+          "type": "string"
+        },
+        "as_of": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "When the events were built, ISO 8601 UTC",
+          "title": "As Of"
+        },
+        "events": {
+          "description": "Top first; empty means none qualified",
+          "items": {
+            "$ref": "#/components/schemas/NewsEvent"
+          },
+          "title": "Events",
+          "type": "array"
+        },
+        "limit": {
+          "description": "At most this many events are served (5)",
+          "title": "Limit",
+          "type": "integer"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Only when unavailable: no_run or expired",
+          "title": "Reason"
+        },
+        "rule_version": {
+          "description": "The grouping rule, e.g. events-v1",
+          "title": "Rule Version",
+          "type": "string"
+        },
+        "stale": {
+          "description": "True when the events are older than 48 hours (shown with a notice)",
+          "title": "Stale",
+          "type": "boolean"
+        },
+        "status": {
+          "description": "ok, or unavailable",
+          "title": "Status",
+          "type": "string"
+        },
+        "window_days": {
+          "description": "Days of news the events cover (7)",
+          "title": "Window Days",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "api_version",
+        "status",
+        "stale",
+        "rule_version",
+        "window_days",
+        "limit",
+        "events"
+      ],
+      "title": "InsightsEventsResponse",
+      "type": "object"
+    },
     "LabelCounts": {
       "properties": {
         "negative": {
@@ -1243,6 +1390,73 @@
         "early_close"
       ],
       "title": "MarketStatusResponse",
+      "type": "object"
+    },
+    "NewsEvent": {
+      "properties": {
+        "article_count": {
+          "title": "Article Count",
+          "type": "integer"
+        },
+        "articles": {
+          "description": "Oldest first",
+          "items": {
+            "$ref": "#/components/schemas/EventArticle"
+          },
+          "title": "Articles",
+          "type": "array"
+        },
+        "first_published_at": {
+          "description": "ISO 8601 UTC",
+          "title": "First Published At",
+          "type": "string"
+        },
+        "last_published_at": {
+          "description": "ISO 8601 UTC",
+          "title": "Last Published At",
+          "type": "string"
+        },
+        "outlet_count": {
+          "description": "Distinct outlets",
+          "title": "Outlet Count",
+          "type": "integer"
+        },
+        "rank": {
+          "description": "1 = top: most outlets, then articles, then newest",
+          "title": "Rank",
+          "type": "integer"
+        },
+        "symbols": {
+          "description": "Tickers of the companies it names",
+          "items": {
+            "type": "string"
+          },
+          "title": "Symbols",
+          "type": "array"
+        },
+        "title": {
+          "description": "One of its articles' headlines, word for word",
+          "title": "Title",
+          "type": "string"
+        },
+        "title_url": {
+          "description": "That article's link",
+          "title": "Title Url",
+          "type": "string"
+        }
+      },
+      "required": [
+        "rank",
+        "title",
+        "title_url",
+        "symbols",
+        "article_count",
+        "outlet_count",
+        "first_published_at",
+        "last_published_at",
+        "articles"
+      ],
+      "title": "NewsEvent",
       "type": "object"
     },
     "PriceResponse": {

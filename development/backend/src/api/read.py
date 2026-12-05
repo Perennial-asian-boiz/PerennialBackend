@@ -42,8 +42,9 @@ from sqlalchemy.engine import Connection, Engine
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
-from src.api import financials, market_status, price, sentiment
+from src.api import financials, insights, market_status, price, sentiment
 from src.api.financials import FinancialsResponse
+from src.api.insights import InsightsEventsResponse
 from src.api.price import PriceResponse
 from src.api.rate_limit import (
     Kind,
@@ -1148,6 +1149,28 @@ def get_sentiment_articles(symbol: str, request: Request) -> Response:
         return Response(status_code=304, headers=headers)
     body = {"api_version": API_VERSION, "symbol": found.symbol, **served}
     return CanonicalJSONResponse(body, headers=headers)
+
+
+@router.get("/insights/events", response_model=InsightsEventsResponse)
+def get_insights_events(request: Request) -> Response:
+    """This week's top company news events (S4-01): up to 5 events from the newest
+    news_events batch, ranked by distinct outlets, then articles, then the newest
+    article. Each has its title (one of its headlines, word for word), the tickers
+    it names, its article and outlet counts, its date range and its articles
+    (headline, outlet, link, date), with the batch's as-of time and rule version.
+
+    status "ok" with no events when the newest run found none; stale true once
+    the events are over 48 hours old; status "unavailable" (no_run, expired) when
+    there is no batch or it is over 7 days old.
+    """
+    with read_transaction(_engine(request)) as conn:
+        served, etag = insights.served(conn, insights.now())
+    headers = {"ETag": etag, "Cache-Control": "no-cache"}
+    if _etag_matches(request.headers.get("if-none-match"), etag):
+        return Response(status_code=304, headers=headers)
+    return CanonicalJSONResponse(
+        {"api_version": API_VERSION, **served}, headers=headers
+    )
 
 
 @router.get(

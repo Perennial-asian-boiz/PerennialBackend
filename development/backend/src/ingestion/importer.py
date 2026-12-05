@@ -51,6 +51,7 @@ from src.db.models import (
     SOURCE_TABLES,
     SOURCES,
     ingestion_runs,
+    news_event_articles,
     securities,
     security_identifiers,
     source_batches,
@@ -98,7 +99,10 @@ MAX_RECORDS = 50_000
 # A source whose records carry child rows (ContractRecord.child_rows), stored in
 # the same transaction as the batch: {source: (child table, parent id column)}.
 # 0026: ticker_sentiment's counted items.
-CHILD_TABLES = {"ticker_sentiment": (ticker_sentiment_items, "ticker_sentiment_id")}
+CHILD_TABLES = {
+    "ticker_sentiment": (ticker_sentiment_items, "ticker_sentiment_id"),
+    "news_events": (news_event_articles, "news_event_id"),  # S4-01 (0030)
+}
 # Sources whose tickers define the collection universe; see _register_roots.
 ROOT_SOURCES = frozenset({"congress_trades", "ark_holdings"})
 _PUNCTUATION = re.compile(r"[./-]")

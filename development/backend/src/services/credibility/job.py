@@ -455,9 +455,11 @@ def run_sentiment(
     *,
     score_articles: Callable[[Engine], ImportResult | None] | None = None,
     collect_social: Callable[[Engine, datetime], ImportResult | None] | None = None,
+    derive_events: Callable[[Engine, datetime], ImportResult | None] | None = None,
     now: datetime | None = None,
 ) -> SentimentRun:
-    """A, B, the publisher lookup, social collection and C, timed (AC 4)."""
+    """A, B, the publisher lookup, social collection and C, timed (AC 4); then
+    S4-01's news events, which read the news A stored."""
     now = now or datetime.now(timezone.utc)
     run = SentimentRun()
     steps: list[tuple[str, Callable[[], Any]]] = [
@@ -474,6 +476,8 @@ def run_sentiment(
     if collect_social is not None:  # last before C, so C reads today's posts
         steps.append(("social_posts", lambda: collect_social(engine, now)))
     steps.append((SOURCE, lambda: derive_sentiment(engine, now=now)))
+    if derive_events is not None:  # after C, so it never delays the weighting
+        steps.append(("news_events", lambda: derive_events(engine, now)))
     for name, step in steps:
         began = time.monotonic()
         try:
@@ -499,6 +503,15 @@ def _social_step(settings: Any) -> Callable[[Engine, datetime], Any] | None:
         return None
     minutes = getattr(settings, "social_time_minutes", None)
     return partial(collect_social_posts, minutes=minutes)
+
+
+def _events_step(settings: Any) -> Callable[[Engine, datetime], Any] | None:
+    """S4-01's derive_events, or None when NEWS_EVENTS=false."""
+    if not getattr(settings, "news_events", True):
+        return None
+    from src.services.events.job import derive_events
+
+    return derive_events
 
 
 def run_once(settings: Any = None) -> int:
@@ -527,6 +540,7 @@ def run_once(settings: Any = None) -> int:
                     shared=getattr(settings, "shared_sentence_model", "drop"),
                 ),
                 collect_social=_social_step(settings),
+                derive_events=_events_step(settings),
             )
         finally:
             news_session.close()
