@@ -107,7 +107,25 @@ COLUMNS = {
         "currency",
         "provider",
     ),
-    # fair-value-v1 (0029): the range and every input behind it.
+    # S4-01 (0030) Insights: the events and their stories; never row_number.
+    "news_events": (
+        "id",
+        "batch_id",
+        "rank",
+        "title",
+        "title_url",
+        "symbols",
+        "article_count",
+        "outlet_count",
+        "first_published_at",
+        "last_published_at",
+        "rule_version",
+        "built_at",
+    ),
+    "news_event_articles": ("id", "news_event_id", "news_article_id", "position"),
+    # S4-01 AC4/AC5: which events batch is newest; never payload or content_hash.
+    "source_batches": ("id", "source", "record_count", "imported_at"),
+    # fair-value-v1 (0031): the range and every input behind it.
     "fair_values": (
         "id",
         "batch_id",
@@ -1048,6 +1066,7 @@ def test_every_v1_route_uses_the_helper_exactly_once(engine, fixture_path, group
 
             routes = sorted(v1_routes(app))
             assert routes == [
+                "/v1/insights/events",  # S4-01
                 "/v1/market-status",
                 "/v1/securities",
                 "/v1/securities/{symbol}",
@@ -1151,6 +1170,7 @@ def test_v1_routes_are_exactly_the_r1_reads_and_market_status():
         "/v1/securities/{symbol}/sentiment/trend": ["GET"],  # S3-02 AC2
         "/v1/securities/{symbol}/sentiment/articles": ["GET"],  # S3-02 AC3
         "/v1/securities/{symbol}/price": ["GET"],  # S3-01
+        "/v1/insights/events": ["GET"],  # S4-01
         "/v1/securities/{symbol}/fair-value": ["GET"],  # fair-value-v1
     }
     assert callable(create_app)

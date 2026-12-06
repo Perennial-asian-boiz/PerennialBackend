@@ -699,7 +699,7 @@ _LINE_ITEMS = frozenset(
         "equity",
         "diluted_shares",
         "noninterest_expense",
-        "capex",  # fair-value-v1 (migration 0029)
+        "capex",  # fair-value-v1 (migration 0031)
         "cash",
     }
 )
@@ -761,6 +761,7 @@ class FundamentalScore(SourceRecord):
         "piotroski_score",
         "piotroski_signals",
         "score_version",
+        "growth_years",
     )
 
     fiscal_year_end: OptionalDate = None
@@ -779,6 +780,8 @@ class FundamentalScore(SourceRecord):
     piotroski_score: Optional[int] = Field(default=None, ge=0, le=9, strict=True)
     piotroski_signals: int = Field(ge=0, le=9, strict=True)
     score_version: Annotated[str, BeforeValidator(_text_validator(32, required=True))]
+    # fundamentals-v2: the years revenue_growth_3y was measured over; NULL under v1.
+    growth_years: Optional[int] = Field(default=None, ge=1, le=3, strict=True)
 
     @field_validator("model")
     @classmethod
@@ -1371,6 +1374,69 @@ class DailyPrice(SourceRecord):
 
 RECORD_MODELS.update(daily_prices=DailyPrice)
 ONE_ROW_PER_SECURITY = ONE_ROW_PER_SECURITY | {"daily_prices"}
+
+
+class NewsEvent(GlobalRecord):
+    """S4-01: one event of this week's company news (0030), by rule events-v1.
+    Its stories are news_event_articles rows, in published order. built_at, the
+    run's as-of time, is part of the batch identity, so every run stores a new
+    batch and the page's as-of time is the run's own."""
+
+    DB_COLUMNS = (
+        "rank",
+        "title",
+        "title_url",
+        "symbols",
+        "article_count",
+        "outlet_count",
+        "first_published_at",
+        "last_published_at",
+        "rule_version",
+        "built_at",
+    )
+
+    rank: int = Field(ge=1, le=2**31 - 1, strict=True)  # 1 = top
+    title: Annotated[str, BeforeValidator(_text_validator(500, required=True))]
+    title_url: Annotated[str, BeforeValidator(_text_validator(2048, required=True))]
+    symbols: List[Ticker] = Field(min_length=1)
+    article_count: int = Field(ge=1, le=2**31 - 1, strict=True)
+    outlet_count: int = Field(ge=1, le=2**31 - 1, strict=True)
+    first_published_at: datetime
+    last_published_at: datetime
+    rule_version: Annotated[str, BeforeValidator(_text_validator(16, required=True))]
+    built_at: datetime
+    # news_articles ids, oldest story first; stored as news_event_articles rows.
+    article_ids: List[Annotated[int, Field(gt=0, le=BIGINT_MAX, strict=True)]] = Field(
+        min_length=1
+    )
+
+    def child_rows(self) -> List[Dict[str, Any]]:
+        return [
+            {"news_article_id": article_id, "position": position}
+            for position, article_id in enumerate(self.article_ids, start=1)
+        ]
+
+    @model_validator(mode="after")
+    def _consistent(self) -> "NewsEvent":
+        if not self.title_url.startswith(("http://", "https://")):
+            raise ValueError("title_url must be an http(s) URL")
+        for at in (self.first_published_at, self.last_published_at, self.built_at):
+            if at.tzinfo is None:
+                raise ValueError("times must be timezone-aware")
+        if self.first_published_at > self.last_published_at:
+            raise ValueError("first_published_at is after last_published_at")
+        if self.outlet_count > self.article_count:
+            raise ValueError("more outlets than articles")
+        if len(self.article_ids) != self.article_count:
+            raise ValueError("one article id per story")
+        if len(set(self.article_ids)) != len(self.article_ids):
+            raise ValueError("an article appears twice")
+        if len(set(self.symbols)) != len(self.symbols):
+            raise ValueError("a ticker appears twice")
+        return self
+
+
+RECORD_MODELS.update(news_events=NewsEvent)
 
 
 # ── fair-value-v1 (src/services/fair_value) ──────────────

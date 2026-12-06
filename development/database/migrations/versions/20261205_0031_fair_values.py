@@ -16,8 +16,8 @@ from alembic import op
 import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql
 
-revision = '0029'
-down_revision = '0028'
+revision = '0031'
+down_revision = '0030'
 branch_labels = None
 depends_on = None
 
@@ -26,7 +26,7 @@ OLD_SOURCES = (
     'gdelt_theme_volume', 'gdelt_theme_articles', 'gdelt_spike_results',
     'market_caps', 'fundamentals', 'fundamental_scores', 'news_articles',
     'ticker_sentiment', 'company_scores', 'score_explanations',
-    'social_posts', 'article_sentiment', 'daily_prices',
+    'social_posts', 'article_sentiment', 'daily_prices', 'news_events',
 )
 NEW_SOURCES = OLD_SOURCES + ('fair_values',)
 OLD_LINE_ITEMS = (

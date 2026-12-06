@@ -13,14 +13,14 @@ reader can see *why*, not that the decision is final.
 ## Fair value: a DCF range per share from SEC filings, and the API reads it
 
 **Status:** Proposed (Hong, 2026-12-01), for Bryan's review
-**Date:** 2026-12-01 (decision 122, Company page Price Breakdown)
-**Code:** `development/backend/src/services/fair_value/` (`model.py`, `job.py`), `development/backend/src/api/fair_value.py`, migration `0029`, `development/database/ops/provision_roles.py` (`API_COLUMNS["fair_values"]`)
+**Date:** 2026-12-01 (decision 123, Company page Price Breakdown)
+**Code:** `development/backend/src/services/fair_value/` (`model.py`, `job.py`), `development/backend/src/api/fair_value.py`, migration `0031`, `development/database/ops/provision_roles.py` (`API_COLUMNS["fair_values"]`)
 
 ### Decision
 
 The Price Breakdown's "fair value range" is **fair-value-v1**, our own discounted cash flow (DCF) over SEC EDGAR filings. No provider is used: analyst targets need a paid plan, and FMP's DCF and Morningstar's fair values have no display licence (decision 95).
 
-- **Inputs** (the latest fiscal year with operating cash flow): free cash flow = operating cash flow - capex; starting growth = the fundamentals score's 3-year revenue growth, capped to [0, 20%]; cash, long-term debt and diluted shares. Two new fundamentals line items, `capex` and `cash`, come from EDGAR (migration 0029 widens the `line_item` CHECK). Missing cash or long-term debt counts as 0 and is listed in `assumed_zero`.
+- **Inputs** (the latest fiscal year with operating cash flow): free cash flow = operating cash flow - capex; starting growth = the fundamentals score's 3-year revenue growth, capped to [0, 20%]; cash, long-term debt and diluted shares. Two new fundamentals line items, `capex` and `cash`, come from EDGAR (migration 0031 widens the `line_item` CHECK). Missing cash or long-term debt counts as 0 and is listed in `assumed_zero`.
 - **Model:** 10 years with growth fading in a straight line to 2.5%, then a terminal value at 2.5%. Three scenarios give the range: low (half the growth, 11% discount), base (the growth, 9.5%) and high (1.5x the growth, capped, 8%). Per share = (present value + cash - long-term debt) / diluted shares.
 - **Never a guessed number:** a company is `unavailable` with one reason when the model doesn't fit: a bank (`bank`), a 20-F/40-F filer (`foreign_filer`: its US listing is often an ADR, whose share ratio SEC data doesn't give), non-USD reporting, a missing input (`no_operating_cash_flow`, `no_capex`, `no_shares`, `insufficient_history`), `negative_free_cash_flow`, or a scenario whose equity value isn't positive.
 - **Stored, not computed per request:** a derived run (`--job fair_values`, after fundamentals) writes an immutable `fair_values` batch, one row per security, with every input and the model version. Unchanged filings reuse the batch.
@@ -37,6 +37,94 @@ On the companies with a licensed price, the median price was about 2x the base v
 1. Whether these assumptions are right for the demo.
 2. Whether a peer-multiples fallback (price-to-sales for companies with negative free cash flow, price-to-book for banks) should cover the rest as `fair-value-v2`.
 3. The page's wording. Show it as an estimate with its assumptions, never as advice; S4-07's terms state that Perennial isn't financial advice.
+
+---
+
+## Top company news events (events-v1)
+
+**Status:** Proposed (2026-12-05, S4-01; threshold checked 2026-12-05)
+**Date:** 2026-12-05 (decision 122)
+**Code:** `development/backend/src/services/events/` (`grouping.py`, `embedder.py`, `job.py`), migration 0030 (`news_events`, `news_event_articles`), `development/backend/src/api/insights.py` (`GET /v1/insights/events`)
+**Check:** `development/backend/scripts/check_event_threshold.py`, labelled set `development/backend/tests/fixtures/events/same_story_pairs_v1.json`
+
+### Decision
+
+The Insights page shows the week's top company news events instead of GDELT theme spikes (S4-01 rewritten 2026-12-04). The GDELT tables stay in the backend; showing them is out of scope.
+
+A nightly derived run groups the last 7 days of stored Finnhub company news (`news_articles`) into events with a free local embedding model, `sentence-transformers/all-MiniLM-L6-v2` at a pinned revision. There is no paid API and no LLM. The run names the news batch it read in `run_dependencies`. Rule `events-v1`:
+
+1. **Stories.** Rows with the same Finnhub id are one story tagged to all their tickers. Same-outlet copies with the same headline fold into the earliest copy.
+2. **Roundups.** Stories tagged to more than 4 companies are left out.
+3. **Links.** Two stories may join only if they **share a ticker** and their cosine similarity (headline + summary) is at least the threshold.
+4. **Events.** Average linkage over linkable pairs. No event spans more than **2 days**, so a developing story becomes separate events (S4-01 Q2).
+5. **Title.** The member headline closest to the group's centre, ties going to the earliest (Q3). It is always a real headline.
+6. **Listing.** At least 3 stories from 2 outlets. Events rank by distinct outlets (as Finnhub names them), then stories, then the newest story (Q5). There's no filler.
+
+The page shows the newest batch: with a notice once it is over 48 hours old, and the empty state once it is over 7 days old (Q4).
+
+### Why
+
+- **Sharing a ticker:** MiniLM reads "Apple beats estimates" and "Microsoft beats estimates" as near-identical. Requiring a shared ticker keeps them apart. A story tagged to both companies can still join them.
+- **Two days:** an event's title must fit every article under it. "Ousts CEO" on Monday and "reinstates CEO" on Thursday are two stories.
+- **Embeddings, not an LLM:** they are free, deterministic and run on the sentiment worker's CPU next to FinBERT. Titles are real headlines, so nothing on the page is generated text.
+- **The read API sees `source_batches(id, source, record_count, imported_at)`:** a run that lists no event stores an empty batch. The API needs that batch's id and time to show the empty state rather than the week before. It still never sees `payload`, `content_hash`, `ingestion_runs` or `run_dependencies`.
+- **Outlets as Finnhub names them:** recovering the real publisher behind aggregators (Yahoo) needs per-site parsing that is fragile. Ties are broken by article count.
+
+### Open
+
+- **Check result (run locally by CeeKay, 2026-12-05):** MiniLM @`1110a243fdf4706b3f48f1d95db1a4f5529b4d41`, best threshold 0.61, 46 of 48 pairs right (95.8%, bar 85%), PASS. Same-story cosines go as low as 0.61 (median 0.75); different-story cosines have a median of 0.36. The two misses are covered by other rule steps: "ousts" vs "reinstates" (0.84) by the 2-day window, and Microsoft vs Alphabet beating estimates (0.71) by the shared-ticker rule.
+- Go/no-go on staging data by 2026-12-08. On a no-go, S4-01 falls back to its GDELT version.
+
+---
+
+## Fundamentals for short histories (fundamentals-v2)
+
+**Status:** Proposed (2026-12-02)
+**Date:** 2026-12-02
+**Code:** `development/backend/src/services/fundamentals/scoring.py`, migration 0029 (`fundamental_scores.growth_years`)
+
+### Decision
+
+Young companies get a fundamentals score, and therefore a Confidence Score. Three rule changes, versioned `fundamentals-v2`:
+
+1. **Growth window.** Revenue growth is measured over the longest window the filings allow, 3 years down to 1. `growth_years` stores the window.
+2. **History factor.** The fundamentals score is the weighted points × `0.5 + 0.5 × growth_years / 3`: ×0.67 with 1 year of growth, ×0.83 with 2, ×1 with 3. A company with 3 years scores exactly as under v1.
+3. **Deep losses cap growth instead of dropping it.** Below −100% operating margin, growth counts but earns at most 50 points.
+
+The Confidence Score blend (score-v1) is unchanged: fundamentals stay mandatory, and the ±15 sentiment cap still holds by construction.
+
+### Why
+
+- **The gap:** v1 needed 3-year growth or a margin trend, and dropped growth whenever losses exceeded revenue. Recent listings such as Kodiak AI (KDK, SPAC merger in 2025, three annual reports) had only one measure left, so their Confidence Score showed "unavailable". In the 2026-10-21 prototype run, 8 of the 20 unscored companies were `not_enough_data`: 7 with a short history (ACHR, FIG, JOBY, KDK, PRME, QSI, WRD) and BMNR, which had growth but too few other measures. Many are in the Affordable & Growing bucket the product is built for.
+- **More history earns more of the points:** a score built on 1 year of growth is less certain than one built on 3. The factor scales toward 0 rather than toward a neutral 50, so a short record never lifts a weak company. Strong growth still shows: 50% growth at a 20% margin scores 56, 70 and 84 with 1, 2 and 3 years.
+- **Honest, not flattering:** a scored young company can score low. KDK (revenue $16.9M → $14.9M → $3.8M, losses many times revenue) scores 0 on fundamentals, so its Confidence Score comes from sentiment alone (about 15).
+- **Recomputable:** the stored measures, `growth_years` and the rule in the batch envelope reproduce every score (`adjusted_score(breakdown(row), row["growth_years"])`).
+
+### Results on real filings (SEC companyfacts, 2026-12-02)
+
+| Ticker | v1 | v2 | Why |
+|---|---|---|---|
+| KDK | none | 0.0 | Revenue −52.7%/yr over 2 years, margin −2,966% |
+| ACHR | none | none | No revenue before 2025: growth can't be measured yet |
+| JOBY | none | 26.0 | +620%/yr over 2 years, growth capped (deep losses) |
+| WRD | none | 0.0 | Revenue shrinking, deep losses |
+| PRME | none | 20.8 | +55% over 1 year, growth capped |
+| QSI | none | 26.0 | +50%/yr over 2 years, growth capped |
+| FIG | none | 26.0 | +44.6%/yr, growth capped at −122% margin |
+| BMNR | none | 31.2 | Had 3-year growth; v1 dropped it for deep losses |
+| CRCL / CRWV / BLSH | 19.8 / 22.9 / 42.9 | 47.4 / 51.2 / 59.5 | 2-year growth now counts |
+| GH / TSLA / NVDA / JPM | 57.2 / 28.6 / 88.0 / 67.3 | unchanged | Full history: factor 1 |
+
+### Known limit: deep-loss companies all look alike
+
+Every deep-loss company bottoms out at the same floor: margins below −20% earn 0 points, the margin trend is dropped beyond ±100%, and growth is capped. Replaying first public years shows the cost. Rocket Lab in 2021 ($62M revenue, −164% margin) and Virgin Orbit in 2021 ($7M, −2,320%, later bankrupt) both score 20.8. Palantir in 2020 ($1.1B, −107% margin from IPO stock compensation) scores 26.0, as Figma does today.
+
+At listing, the later winners differed on signals v2 doesn't use: revenue scale, losses of about 1–2× revenue rather than 20–300×, losses shrinking fast, and positive gross margin. A follow-up early-stage model (alongside the general and bank models) should score those on log scales. It should be validated on the whole 2020–2022 SPAC/IPO class, not fitted to the two winners. v2 is still a step forward: these companies are visible, and none scores higher than its filings support.
+
+### Open questions
+
+- Is a floor of 0.5 right? It is a starting point; the Piotroski rank check proposed under "Confidence Score composition" can test it.
+- Should any revenue decline still earn 0 growth points? A −5% year and a −75% year score the same; moving the 0-point limit to about −30% would separate them.
 
 ---
 

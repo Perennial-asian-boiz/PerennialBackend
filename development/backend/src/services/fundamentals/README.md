@@ -16,27 +16,29 @@ A run is two ordinary runs through the ingestion contract. Each one writes an im
 3. **Collection.** One `companyfacts` request per company, spaced 0.12 s apart (SEC allows 10 a second). Each request carries `Settings.sec_user_agent`.
    - A company with no CIK, or no annual data, has no rows. The envelope counts it.
    - A transport failure for any company fails the whole batch (`partial_collection`), and readers keep the last good batch.
-4. **Scoring.** `scoring.py` applies `ScoreRule` (`fundamentals-v1`) to the latest good `fundamentals` batch. The limits and rule parameters are stored in the derived batch's envelope.
+4. **Scoring.** `scoring.py` applies `ScoreRule` (`fundamentals-v2`) to the latest good `fundamentals` batch. The limits and rule parameters are stored in the derived batch's envelope.
 
 Identical inputs produce identical batches. A rerun reuses its batch instead of writing a new one.
 
-## Score rules (`fundamentals-v1`)
+## Score rules (`fundamentals-v2`)
 
 | Model | Measure | Weight | 0 points at | 100 points at |
 |---|---|---|---|---|
-| General | 3-year revenue growth (CAGR) | 50% | 0% | 40% |
+| General | Revenue growth per year (CAGR, up to 3 years) | 50% | 0% | 40% |
 | | Operating margin | 30% | −20% | 30% |
 | | Operating margin trend | 20% | −10 points | +10 points |
-| Bank | 3-year growth of revenue net of interest | 50% | 0% | 25% |
+| Bank | Growth of revenue net of interest per year (up to 3 years) | 50% | 0% | 25% |
 | | Return on equity | 30% | 0% | 20% |
 | | Efficiency ratio (lower is better) | 20% | 80% | 50% |
 
 - A company gets the **bank model** when it reports non-interest expense for its latest revenue year.
+- **Growth window.** Growth is measured over 3 years when the filings allow, otherwise over 2 or 1 (the longest window whose first year has revenue). `growth_years` records the window; the column keeps the name `revenue_growth_3y`. Fewer than 3 years adds `insufficient_history` to `missing`, which no longer means unscored.
+- **History factor.** The score is the weighted points × `0.5 + 0.5 × growth_years / 3`: ×0.67 with 1 year of growth, ×0.83 with 2, ×1 with 3. So a longer record of revenue earns more of its points, and a company with 3 years scores exactly as under v1.
 - A company needs **at least 2 of the 3 measures** to get a score. Otherwise its row records `not_enough_data`.
 - Margins beyond ±100% drop the margin trend. A margin above +100% is dropped.
-- When the operating margin is below −100%, growth is not scored, because growth from a tiny revenue base flatters the company.
+- When the operating margin is below −100%, growth still counts but earns **at most 50 points**, because growth from a tiny revenue base flatters the company. (v1 dropped growth here, which left most young companies unscored.)
 - When operating income isn't reported, **pre-tax income** stands in for it, and `profit_source` records which was used.
-- `breakdown()` returns the points and weights for the score breakdown screen. `key_reasons()` returns the plain-language reasons for "Why This Company". Neither is stored: both are recomputed from the stored measures and the rule.
+- `breakdown()` returns the points and weights for the score breakdown screen, and `adjusted_score()` turns them and `growth_years` back into the stored score. `key_reasons()` returns the plain-language reasons for "Why This Company"; `history_note()` says why a short-history score counts at less than 100%. None of these is stored: all are recomputed from the stored measures and the rule.
 
 ## Run
 
@@ -51,5 +53,5 @@ The job exits 0 only when both runs succeed. It needs `SEC_USER_AGENT` (a contac
 ## Known limits
 
 - **Annual reports only.** Figures can be more than a year old. Trailing-twelve-month figures from quarterly reports are a planned improvement.
-- **Coverage.** Companies that don't file with the SEC (BYD and Komatsu ADRs) and new listings without an annual report have no score.
+- **Coverage.** Companies that don't file with the SEC (BYD and Komatsu ADRs), new listings without two annual reports, and companies with no revenue have no score.
 - **Identity.** XOM needs its predecessor CIK seeded in `company_profiles`. WBD dropped out of SEC's ticker map on 2026-10-25.

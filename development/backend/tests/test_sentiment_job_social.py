@@ -155,7 +155,8 @@ def test_run_once_collects_social_posts_unless_turned_off(monkeypatch, enabled):
     class Run:
         succeeded = True
 
-    def fake_run(engine, news, resolver, *, score_articles=None, collect_social=None):
+    def fake_run(engine, news, resolver, *, score_articles=None, collect_social=None,
+                 derive_events=None):
         seen["collect"] = collect_social
         return Run()
 

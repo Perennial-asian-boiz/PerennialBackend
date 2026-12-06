@@ -8,6 +8,7 @@ Production (roadmap M3): a platform scheduler runs one job per invocation,
     python -m src.pipeline.scheduler --once --job news
     python -m src.pipeline.scheduler --once --job sentiment
     python -m src.pipeline.scheduler --once --job prices
+    python -m src.pipeline.scheduler --once --job events
     python -m src.pipeline.scheduler --once --job fair_values
 
 at 09:00 America/Los_Angeles (pipeline) and 09:30 (GDELT) on trading days. The
@@ -112,6 +113,11 @@ def run_once(job: str = "pipeline", settings: Settings | None = None) -> int:
         from src.services.prices.job import run_once as run_prices_once
 
         return run_prices_once(settings)
+    if job == "events":  # S4-01: this week's news grouped into events (by hand)
+        from src.services.events.job import run_once as run_events_once
+
+        return run_events_once(settings)
+
     if job == "fair_values":  # fair-value-v1: the DCF range, after fundamentals
         from src.services.fair_value.job import run_once as run_fair_values_once
 
@@ -205,6 +211,7 @@ if __name__ == "__main__":
                 "scores",
                 "sentiment",
                 "prices",
+                "events",
                 "fair_values",
             ),
             default="pipeline",

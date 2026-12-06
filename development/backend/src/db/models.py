@@ -74,6 +74,10 @@ SENTIMENT_SOURCES: tuple[str, ...] = (
 )
 # S3-01 prices (src/services/prices): a daily snapshot per security.
 PRICE_SOURCES: tuple[str, ...] = ("daily_prices",)
+# S4-01 top company news events (src/services/events): derived from news_articles.
+# Each event names several companies, so its rows have no securities FK, but it
+# isn't a GDELT source (SUBJECTLESS_SOURCES drive GDELT's staleness advisory).
+EVENT_SOURCES: tuple[str, ...] = ("news_events",)
 # fair-value-v1 (src/services/fair_value): a DCF range derived from fundamentals.
 FAIR_VALUE_SOURCES: tuple[str, ...] = ("fair_values",)
 # The closed source vocabulary (CHECKs, CLI, locks). Append only; lifecycle lock
@@ -87,6 +91,7 @@ SOURCES = (
     + SCORE_SOURCES
     + SENTIMENT_SOURCES
     + PRICE_SOURCES
+    + EVENT_SOURCES
     + FAIR_VALUE_SOURCES
 )
 RUN_STATUSES = ("running", "succeeded", "failed", "abandoned")
@@ -945,7 +950,7 @@ FUNDAMENTAL_LINE_ITEMS = (
     "equity",
     "diluted_shares",
     "noninterest_expense",
-    "capex",  # fair-value-v1 (migration 0029)
+    "capex",  # fair-value-v1 (migration 0031)
     "cash",
 )
 FUNDAMENTAL_SCORE_MODELS = ("general", "bank")
@@ -997,9 +1002,14 @@ fundamental_scores = Table(
     Column("piotroski_score", SmallInteger),
     Column("piotroski_signals", SmallInteger, nullable=False),
     Column("score_version", String(32), nullable=False),
+    # 0029, fundamentals-v2: the years revenue_growth_3y spans; NULL under v1.
+    Column("growth_years", SmallInteger),
     UniqueConstraint("batch_id", "security_id"),
     CheckConstraint(
         f"model IS NULL OR {_in('model', FUNDAMENTAL_SCORE_MODELS)}", name="model"
+    ),
+    CheckConstraint(
+        "growth_years IS NULL OR growth_years BETWEEN 1 AND 3", name="growth_years"
     ),
     CheckConstraint("score IS NULL OR (score >= 0 AND score <= 100)", name="score"),
     CheckConstraint(
@@ -1470,6 +1480,66 @@ Index("ix_daily_prices_security_id", daily_prices.c.security_id)
 
 SOURCE_TABLES.update(daily_prices=daily_prices)
 
+# S4-01 (0030): this week's company news grouped into events by rule events-v1
+# (src/services/events/grouping.py). built_at, the run's as-of time, is the same
+# on every row. rank is the event's place (1 = top); row_number is only the
+# importer's canonical order. symbols are the tickers its articles are stored for. A run's news_articles dependency
+# (run_dependencies) is the newest news batch it read.
+news_events = Table(
+    "news_events",
+    metadata,
+    _id(),
+    _batch_fk(),
+    Column("row_number", Integer, nullable=False),
+    Column("rank", Integer, nullable=False),
+    Column("title", String(500), nullable=False),
+    Column("title_url", String(2048), nullable=False),
+    Column("symbols", ARRAY(String(16)), nullable=False),
+    Column("article_count", Integer, nullable=False),
+    Column("outlet_count", Integer, nullable=False),
+    Column("first_published_at", DateTime(timezone=True), nullable=False),
+    Column("last_published_at", DateTime(timezone=True), nullable=False),
+    Column("rule_version", String(16), nullable=False),
+    Column("built_at", DateTime(timezone=True), nullable=False),
+    UniqueConstraint("batch_id", "row_number"),
+    UniqueConstraint("batch_id", "rank"),
+    CheckConstraint("row_number >= 1", name="row_number"),
+    CheckConstraint("rank >= 1", name="rank"),
+    CheckConstraint("title_url ~ '^https?://'", name="title_url_scheme"),
+    CheckConstraint("cardinality(symbols) >= 1", name="symbols"),
+    CheckConstraint(
+        "article_count >= 1 AND outlet_count >= 1 AND outlet_count <= article_count",
+        name="counts",
+    ),
+    CheckConstraint("first_published_at <= last_published_at", name="published"),
+)
+
+# One row per story an event holds, in published order (position 1 = oldest): the
+# news_articles row whose headline, outlet, link and date the page shows.
+news_event_articles = Table(
+    "news_event_articles",
+    metadata,
+    _id(),
+    Column(
+        "news_event_id",
+        BigInteger,
+        ForeignKey(f"{SCHEMA}.news_events.id", ondelete="CASCADE"),
+        nullable=False,
+    ),
+    Column(
+        "news_article_id",
+        BigInteger,
+        ForeignKey(f"{SCHEMA}.news_articles.id"),
+        nullable=False,
+    ),
+    Column("position", Integer, nullable=False),
+    UniqueConstraint("news_event_id", "position"),
+    UniqueConstraint("news_event_id", "news_article_id"),
+    CheckConstraint("position >= 1", name="position"),
+)
+Index("ix_news_event_articles_news_article_id", news_event_articles.c.news_article_id)
+
+SOURCE_TABLES.update(news_events=news_events)
 # fair-value-v1 (src/services/fair_value): one row per security in a fundamentals
 # batch. "ok" rows carry the low/base/high per-share range and the inputs behind it;
 # "unavailable" rows carry one reason and no range.

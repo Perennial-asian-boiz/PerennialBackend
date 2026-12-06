@@ -199,7 +199,8 @@ SOURCE_LOCK_KEYS = {
     "social_posts": 170024,
     "article_sentiment": 170025,
     "daily_prices": 170026,
-    "fair_values": 170027,
+    "news_events": 170027,
+    "fair_values": 170028,
     "pipeline": 170098,
 }
 

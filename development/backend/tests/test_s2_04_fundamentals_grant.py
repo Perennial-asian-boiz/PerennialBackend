@@ -140,7 +140,8 @@ def test_the_rest_of_the_api_policy_is_unchanged():
     assert set(roles.API_COLUMNS) == API_COLUMN_TABLES_BEFORE | {"fundamentals"} | {
         "ticker_sentiment", "ticker_sentiment_items", "news_articles"} | {  # S3-02 (test_sentiment_breakdown)
         "daily_prices"} | {  # S3-01 (decision 118, test_daily_prices_schema)
-        "fair_values"}  # fair-value-v1 (0029, test_fair_value_schema)
+        "news_events", "news_event_articles", "source_batches"} | {  # S4-01 (0030, decision 122)
+        "fair_values"}  # fair value (0031, decision 123, test_fair_value_schema)
     for table in STILL_REFUSED:
         assert table not in roles.API_TABLES and table not in roles.API_COLUMNS, table
     # test_read_api's exact-readable test compares against its own copy of the policy.

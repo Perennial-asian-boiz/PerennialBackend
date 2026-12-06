@@ -1,4 +1,4 @@
-"""fair-value-v1: registration, migration 0029's CHECKs and the derived run. Synthetic only.
+"""fair-value-v1: registration, migration 0031's CHECKs and the derived run. Synthetic only.
 
 Pinned:
 * fair_values is appended to the source vocabulary with its own lock key, is one
@@ -37,7 +37,7 @@ YEARS = [date(2022, 12, 31), date(2023, 12, 31), date(2024, 12, 31), date(2025, 
 
 def test_fair_values_is_the_newest_source_with_its_own_lock_key():
     assert models.SOURCES[-1] == "fair_values"
-    assert SOURCE_LOCK_KEYS["fair_values"] == 170027
+    assert SOURCE_LOCK_KEYS["fair_values"] == 170028
     assert len(set(SOURCE_LOCK_KEYS.values())) == len(SOURCE_LOCK_KEYS)
 
 
@@ -63,7 +63,7 @@ def test_edgar_maps_capex_and_cash_into_line_items():
     assert {"capex", "cash"} <= set(models.FUNDAMENTAL_LINE_ITEMS)
 
 
-# ── migration 0029's CHECKs (database) ───────────────────
+# ── migration 0031's CHECKs (database) ───────────────────
 
 OK_ROW = {
     "fiscal_year_end": YEARS[-1],

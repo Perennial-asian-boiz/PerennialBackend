@@ -4,13 +4,15 @@
     {"symbol": "RKLB", "exchange": "NASDAQ", "currency": "USD", "security_type": "common", "country": "US"},
     {"symbol": "BRK.B", "exchange": "NYSE", "currency": "USD", "security_type": "common", "country": "US"},
     {"symbol": "GOOG", "exchange": "NASDAQ", "currency": "USD", "security_type": "common", "country": "US"},
-    {"symbol": "GOOGL", "exchange": "NASDAQ", "currency": "USD", "security_type": "common", "country": "US"}
+    {"symbol": "GOOGL", "exchange": "NASDAQ", "currency": "USD", "security_type": "common", "country": "US"},
+    {"symbol": "XOM", "exchange": "NYSE", "currency": "USD", "security_type": "common", "country": "US"}
   ],
   "aliases": [
     {"scheme": "ticker", "value": "BRK-B", "symbol": "BRK.B"},
     {"scheme": "ticker", "value": "FINNHUB:BRK-B", "symbol": "BRK.B"}
   ],
   "profiles": [
-    {"legal_name": "Alphabet Inc.", "members": ["GOOG", "GOOGL"], "insider_reporting_symbol": "GOOGL"}
+    {"legal_name": "Alphabet Inc.", "members": ["GOOG", "GOOGL"], "insider_reporting_symbol": "GOOGL"},
+    {"legal_name": "Exxon Mobil Corporation", "members": ["XOM"], "cik": "0000034088"}
   ]
 }

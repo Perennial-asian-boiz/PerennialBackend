@@ -138,8 +138,15 @@ def test_seeds_are_idempotent_and_keep_share_classes_distinct(seeded, manifest):
             )
         ).all()
         assert len({p.company_profile_id for p in profiles}) == 1
-        profile = conn.execute(select(company_profiles)).mappings().one()
-        assert profile["legal_name"] == "Alphabet Inc."
+        profile = (
+            conn.execute(
+                select(company_profiles).where(
+                    company_profiles.c.legal_name == "Alphabet Inc."
+                )
+            )
+            .mappings()
+            .one()
+        )
         assert profile["insider_reporting_security_id"] == googl
         assert profile["cik"] is None
         assert (
@@ -149,6 +156,19 @@ def test_seeds_are_idempotent_and_keep_share_classes_distinct(seeded, manifest):
             == []
         )
         assert ("ticker", "BRK-B", "BRK.B") in aliases(conn)
+
+
+def test_xom_is_pinned_to_its_predecessor_cik(seeded):
+    # SEC's ticker map now sends XOM to ExxonMobil Holdings Corp (CIK 2115436),
+    # which has no annual reports yet; Exxon Mobil Corporation's 10-K history is
+    # under 34088. A seeded CIK wins over the ticker map in every SEC job.
+    with seeded.begin() as conn:
+        cik = conn.execute(
+            select(company_profiles.c.cik)
+            .join(securities, securities.c.company_profile_id == company_profiles.c.id)
+            .where(securities.c.symbol == "XOM")
+        ).scalar_one()
+    assert cik == "0000034088"
 
 
 def test_seed_keeps_existing_ids_and_fills_only_missing_metadata(engine, manifest):
@@ -332,5 +352,5 @@ def test_seed_cli_run_reports_counts_only(engine):
     import seed_identity
 
     counts = seed_identity.run(engine, MANIFEST_PATH)
-    assert counts["securities_added"] == 4 and counts["profiles_added"] == 1
+    assert counts["securities_added"] == 5 and counts["profiles_added"] == 2
     assert seed_identity.run(engine, MANIFEST_PATH)["aliases_added"] == 0

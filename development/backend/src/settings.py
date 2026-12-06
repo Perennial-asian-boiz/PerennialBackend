@@ -142,6 +142,9 @@ class Settings(ProviderSettings):
     # both scores ("drop") or scored per company by the target model ("absa",
     # once it passes scripts/check_target_model.py and its revision is pinned).
     shared_sentence_model: Literal["drop", "absa"] = "drop"
+    # S4-01: the sentiment job's last step groups the week's news into events
+    # (src/services/events). Needs the embedding model pinned; false skips it.
+    news_events: bool = True
     # A name in src.ingestion.market_caps.ADAPTERS ("sec_public_float" is the
     # live one, #90). None keeps the legacy FMP market-cap path (M4 MC-A).
     market_cap_adapter: str | None = None
