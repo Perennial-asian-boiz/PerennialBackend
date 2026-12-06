@@ -1,4 +1,4 @@
-"""fair-value-v1: registration, migration 0031's CHECKs and the derived run. Synthetic only.
+"""fair-value-v1: registration, migration 0032's CHECKs and the derived run. Synthetic only.
 
 Pinned:
 * fair_values is appended to the source vocabulary with its own lock key, is one
@@ -63,7 +63,7 @@ def test_edgar_maps_capex_and_cash_into_line_items():
     assert {"capex", "cash"} <= set(models.FUNDAMENTAL_LINE_ITEMS)
 
 
-# ── migration 0031's CHECKs (database) ───────────────────
+# ── migration 0032's CHECKs (database) ───────────────────
 
 OK_ROW = {
     "fiscal_year_end": YEARS[-1],

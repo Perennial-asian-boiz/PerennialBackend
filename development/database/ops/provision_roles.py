@@ -45,7 +45,7 @@ IMMUTABLE += ("ticker_sentiment", "company_scores", "score_explanations")
 MUTABLE += ("current_scores",)
 IMMUTABLE += ("social_posts", "article_sentiment", "news_publishers")  # S1-05
 IMMUTABLE += ("daily_prices",)  # S3-01 price snapshots
-IMMUTABLE += ("fair_values",)  # fair-value-v1 ranges (0031)
+IMMUTABLE += ("fair_values",)  # fair-value-v1 ranges (0032)
 # JOB-7 / AC 4 article-scoring retry state: the scorer bumps attempts on each failure
 # and deletes the row once the article is scored, so the importer also needs DELETE.
 MUTABLE += ("article_scoring_attempts",)
@@ -86,11 +86,13 @@ API_COLUMNS = {
                      "high_52w_date", "low_52w", "low_52w_date", "currency", "provider"),
     # S4-01 (0030) Insights: the events and their stories; never row_number.
     "news_events": ("id", "batch_id", "rank", "title", "title_url", "symbols", "article_count", "outlet_count",
-                    "first_published_at", "last_published_at", "rule_version", "built_at"),
+                    "first_published_at", "last_published_at", "rule_version", "built_at",
+                    # S4-02/S4-03 (0031): each named company's average score over the event's articles.
+                    "company_sentiment"),
     "news_event_articles": ("id", "news_event_id", "news_article_id", "position"),
     # S4-01 AC4/AC5: which events batch is newest, even one with no event; never payload or content_hash.
     "source_batches": ("id", "source", "record_count", "imported_at"),
-    # fair-value-v1 (0031): the range and every input behind it; nothing else is stored.
+    # fair-value-v1 (0032): the range and every input behind it; nothing else is stored.
     "fair_values": ("id", "batch_id", "security_id", "fiscal_year_end", "status", "unavailable_reason", "method",
                     "low", "base", "high", "currency", "free_cash_flow", "growth_rate", "cash", "long_term_debt",
                     "diluted_shares", "assumed_zero", "model_version"),

@@ -16,15 +16,20 @@ the page shows the empty state rather than last week's events (AC 5).
 Without a successful news batch the run fails missing_upstream; if the
 embedding model can't be loaded it fails embedding_unavailable. Either way no
 batch is written and the page keeps the previous one.
+
+S4-02/S4-03: each event also stores how its articles read for every company it
+names (company_sentiment, rule company-sentiment-v1): the mean of the stored
+article_sentiment scores over the event's stories. The read API turns that into
+the "likely to benefit" and "likely to be hurt" lists.
 """
 
 import logging
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Mapping
 from datetime import datetime, timezone
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.engine import Engine
 from src.db import models as m
 from src.db.queries import latest_successful_run
@@ -39,6 +44,7 @@ logger = logging.getLogger(__name__)
 
 SOURCE = "news_events"
 UPSTREAM = "news_articles"
+COMPANY_SENTIMENT_VERSION = "company-sentiment-v1"
 
 
 def article_rows(engine: Engine, through_batch: int, now: datetime) -> list[ArticleRow]:
@@ -80,7 +86,65 @@ def article_rows(engine: Engine, through_batch: int, now: datetime) -> list[Arti
     ]
 
 
-def records(events: list[grouping.Event], now: datetime) -> list[dict[str, Any]]:
+def article_scores(engine: Engine, article_ids: Iterable[int]) -> dict[int, float]:
+    """Each article row's newest article_sentiment score (the scorer's current
+    model, or the one before it while a new model is still catching up)."""
+    ids = sorted(set(article_ids))
+    if not ids:
+        return {}
+    t = m.article_sentiment
+    newest = (
+        select(func.max(t.c.id))
+        .where(t.c.news_article_id.in_(ids))
+        .group_by(t.c.news_article_id)
+    )
+    with engine.connect() as conn:
+        rows = conn.execute(
+            select(t.c.news_article_id, t.c.score).where(t.c.id.in_(newest))
+        ).all()
+    return {r.news_article_id: float(r.score) for r in rows}
+
+
+def company_sentiment(
+    event: grouping.Event, symbol_of: Mapping[int, str], scores: Mapping[int, float]
+) -> list[dict[str, Any]]:
+    """S4-02/S4-03, rule company-sentiment-v1: for each company the event names,
+    the mean article_sentiment score over the event's stories scored for it.
+
+    A story counts once per company: when several of its rows are that company's
+    (same-outlet copies), their scores are averaged first. A company with no
+    scored story gets articles 0 and no score, never a zero.
+    """
+    out = []
+    for symbol in sorted(event.symbols):
+        per_story = []
+        for story in event.stories:
+            own = [
+                scores[i]
+                for i in story.article_ids
+                if symbol_of.get(i) == symbol and i in scores
+            ]
+            if own:
+                per_story.append(sum(own) / len(own))
+        out.append(
+            {
+                "symbol": symbol,
+                "articles": len(per_story),
+                "score": round(sum(per_story) / len(per_story), 4)
+                if per_story
+                else None,
+            }
+        )
+    return out
+
+
+def records(
+    events: list[grouping.Event],
+    now: datetime,
+    symbol_of: Mapping[int, str] | None = None,
+    scores: Mapping[int, float] | None = None,
+) -> list[dict[str, Any]]:
+    symbol_of, scores = symbol_of or {}, scores or {}
     return [
         {
             "rank": rank,
@@ -94,6 +158,7 @@ def records(events: list[grouping.Event], now: datetime) -> list[dict[str, Any]]
             "rule_version": grouping.RULE_VERSION,
             "built_at": now,
             "article_ids": [story.article_id for story in e.stories],
+            "company_sentiment": company_sentiment(e, symbol_of, scores),
         }
         for rank, e in enumerate(events, start=1)
     ]
@@ -134,13 +199,17 @@ def derive_events(
             vectors = embed([s.text for s in kept]) if kept else []
             groups = grouping.group(kept, grouping.as_matrix(vectors), threshold)
             listed = [e for e in groups if grouping.listed(e)]
+            scores = article_scores(
+                engine, (i for e in listed for s in e.stories for i in s.article_ids)
+            )
             outcome = CollectionOutcome.success(
                 SOURCE,
                 "derived",
-                records(listed, now),
+                records(listed, now, {r.id: r.symbol for r in rows}, scores),
                 source_as_of=now.date(),
                 coverage={"complete": True, "scope": "derivation"},
                 envelope={
+                    "company_sentiment_version": COMPANY_SENTIMENT_VERSION,
                     "rule_version": grouping.RULE_VERSION,
                     "embedding_model": MODEL_NAME,
                     "similarity_threshold": threshold,

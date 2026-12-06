@@ -121,11 +121,12 @@ COLUMNS = {
         "last_published_at",
         "rule_version",
         "built_at",
+        "company_sentiment",  # S4-03, S4-02 (0031)
     ),
     "news_event_articles": ("id", "news_event_id", "news_article_id", "position"),
     # S4-01 AC4/AC5: which events batch is newest; never payload or content_hash.
     "source_batches": ("id", "source", "record_count", "imported_at"),
-    # fair-value-v1 (0031): the range and every input behind it.
+    # fair-value-v1 (0032): the range and every input behind it.
     "fair_values": (
         "id",
         "batch_id",

@@ -55,7 +55,7 @@ def record(**changes):
 
 
 def test_daily_prices_is_a_source_with_its_own_lock_key():
-    # S4-01's news_events (0030), then fair_values (0031), came after it; the vocabulary is append-only.
+    # S4-01's news_events (0030), then fair_values (0032), came after it; the vocabulary is append-only.
     assert models.SOURCES[-3:] == ("daily_prices", "news_events", "fair_values")
     assert SOURCE_LOCK_KEYS["daily_prices"] == 170026
     assert len(set(SOURCE_LOCK_KEYS.values())) == len(SOURCE_LOCK_KEYS)

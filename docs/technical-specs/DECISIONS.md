@@ -10,17 +10,47 @@ reader can see *why*, not that the decision is final.
 
 ---
 
+## Companies an event is likely to hurt or benefit (company-sentiment-v1)
+
+**Status:** Proposed (2026-12-06, S4-03 and S4-02)
+**Date:** 2026-12-06 (decision 124)
+**Code:** `development/backend/src/services/events/job.py` (`company_sentiment`), migration 0031 (`news_events.company_sentiment`), `development/backend/src/api/insights.py` (`companies` on each event of `GET /v1/insights/events`)
+
+### Decision
+
+With S4-01's news events (decision 122), S4-02 and S4-03 no longer use GDELT themes and the sector map. For each company an event names, the events job stores the mean of the `article_sentiment` scores (FinBERT, per article and company) over the event's articles. The read API lists a company as **likely to be hurt** when that mean is -0.2 or below, and as **likely to benefit** at 0.2 or above.
+
+- **A story counts once per company.** Same-outlet copies of one story are averaged first.
+- **The newest score per article row is used**, so a new scorer version is picked up as it catches up.
+- **No scored article means no score**, never a zero. That company is on neither list.
+- **The means are stored; the thresholds are applied when serving.** Changing a threshold needs no rerun.
+
+### Why
+
+- **It uses data we already store.** Per-company scoring (`+text3`, `+text4`) already reads "AMD takes share from Intel" differently for each company.
+- **AC 3 (no company on both lists) holds by construction:** a company has one mean per event.
+- **Stored with the event, not computed by the API:** the API role still never reads `article_sentiment`, `finnhub_id` or which company an article row belongs to. The stored value also keeps matching the event's batch.
+
+### Open
+
+- **Only companies the articles name can be listed.** Effects on other companies (airlines in an oil story) would need the sector map, which moves to the backlog.
+- **"Likely" is about how the coverage reads, not a forecast.** The page wording must not say more.
+- **Thresholds (±0.2) and a minimum article count (1 today)** should be checked on staging events before the demo.
+- If S4-01 falls back to GDELT (no-go by 2026-12-08), these stories fall back to the sector map; a draft of that route exists.
+
+---
+
 ## Fair value: a DCF range per share from SEC filings, and the API reads it
 
 **Status:** Proposed (Hong, 2026-12-01), for Bryan's review
 **Date:** 2026-12-01 (decision 123, Company page Price Breakdown)
-**Code:** `development/backend/src/services/fair_value/` (`model.py`, `job.py`), `development/backend/src/api/fair_value.py`, migration `0031`, `development/database/ops/provision_roles.py` (`API_COLUMNS["fair_values"]`)
+**Code:** `development/backend/src/services/fair_value/` (`model.py`, `job.py`), `development/backend/src/api/fair_value.py`, migration `0032`, `development/database/ops/provision_roles.py` (`API_COLUMNS["fair_values"]`)
 
 ### Decision
 
 The Price Breakdown's "fair value range" is **fair-value-v1**, our own discounted cash flow (DCF) over SEC EDGAR filings. No provider is used: analyst targets need a paid plan, and FMP's DCF and Morningstar's fair values have no display licence (decision 95).
 
-- **Inputs** (the latest fiscal year with operating cash flow): free cash flow = operating cash flow - capex; starting growth = the fundamentals score's 3-year revenue growth, capped to [0, 20%]; cash, long-term debt and diluted shares. Two new fundamentals line items, `capex` and `cash`, come from EDGAR (migration 0031 widens the `line_item` CHECK). Missing cash or long-term debt counts as 0 and is listed in `assumed_zero`.
+- **Inputs** (the latest fiscal year with operating cash flow): free cash flow = operating cash flow - capex; starting growth = the fundamentals score's 3-year revenue growth, capped to [0, 20%]; cash, long-term debt and diluted shares. Two new fundamentals line items, `capex` and `cash`, come from EDGAR (migration 0032 widens the `line_item` CHECK). Missing cash or long-term debt counts as 0 and is listed in `assumed_zero`.
 - **Model:** 10 years with growth fading in a straight line to 2.5%, then a terminal value at 2.5%. Three scenarios give the range: low (half the growth, 11% discount), base (the growth, 9.5%) and high (1.5x the growth, capped, 8%). Per share = (present value + cash - long-term debt) / diluted shares.
 - **Never a guessed number:** a company is `unavailable` with one reason when the model doesn't fit: a bank (`bank`), a 20-F/40-F filer (`foreign_filer`: its US listing is often an ADR, whose share ratio SEC data doesn't give), non-USD reporting, a missing input (`no_operating_cash_flow`, `no_capex`, `no_shares`, `insufficient_history`), `negative_free_cash_flow`, or a scenario whose equity value isn't positive.
 - **Stored, not computed per request:** a derived run (`--job fair_values`, after fundamentals) writes an immutable `fair_values` batch, one row per security, with every input and the model version. Unchanged filings reuse the batch.
