@@ -91,7 +91,7 @@ COLUMNS = {
     "ticker_sentiment_items": (
         "id", "ticker_sentiment_id", "kind", "news_article_id", "label", "weight", "item_at"),
     # S3-02 AC3: the top articles' headline, publisher and link only.
-    "news_articles": ("id", "headline", "outlet", "url", "published_at"),
+    "news_articles": ("id", "headline", "outlet", "url", "published_at", "summary"),
     # S3-01 (decision 118): the price snapshot; never row_number or quoted_at.
     "daily_prices": (
         "id",
