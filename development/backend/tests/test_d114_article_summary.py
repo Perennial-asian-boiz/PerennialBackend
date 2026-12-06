@@ -6,7 +6,8 @@ Pinned (each a contract choice; the reasons are in the handoff):
 * Migration 0020 (after 0019) adds perennial.news_articles.summary, character
   varying(2000), nullable, no default. Rows stored before it keep NULL. Grants
   are unchanged: the importer inserts it and the reader reads it through their
-  table grants; the API role still has nothing on news_articles.
+  table grants. The API role may only read it (decision 125, Insights
+  descriptions; it had nothing on it before).
 * 0020's downgrade refuses, before any change, while any summary is stored (as
   0018 and 0019 refuse to lose lineage). With every summary NULL it drops the
   column and keeps the rows. A deliberate rollback nulls the summaries first.
@@ -218,7 +219,7 @@ def test_the_database_refuses_a_summary_over_2000_characters(
 
 
 @pytest.mark.db
-def test_grants_are_unchanged_and_the_api_role_cannot_read_a_summary(
+def test_grants_are_unchanged_and_the_api_role_can_only_read_a_summary(
     engine,
     groups,  # noqa: F811
 ):
@@ -227,15 +228,16 @@ def test_grants_are_unchanged_and_the_api_role_cannot_read_a_summary(
     roles = _provision_roles()
     assert "news_articles" in roles.IMMUTABLE
     assert "news_articles" not in roles.API_TABLES
-    # S3-02 AC3 (decision 117) grants the API a few news_articles columns, never the summary.
-    assert "summary" not in roles.API_COLUMNS["news_articles"]
+    # S3-02 AC3 (decision 117) grants the API a few news_articles columns; S4-01's
+    # Insights descriptions (decision 125) add the summary, read-only.
+    assert "summary" in roles.API_COLUMNS["news_articles"]
     allowed = {
         ("importer", "INSERT"): True,
         ("importer", "SELECT"): True,
         ("importer", "UPDATE"): False,
         ("reader", "SELECT"): True,
         ("reader", "INSERT"): False,
-        ("api", "SELECT"): False,
+        ("api", "SELECT"): True,
         ("api", "INSERT"): False,
         ("api", "UPDATE"): False,
     }
