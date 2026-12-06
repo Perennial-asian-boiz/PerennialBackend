@@ -236,6 +236,7 @@ ENVELOPE_KEYS.update(
 # S4-01 events: the rule and its settings, what was read and what was left out.
 ENVELOPE_KEYS.update(
     news_events=(
+        "company_sentiment_version",
         "rule_version",
         "embedding_model",
         "similarity_threshold",

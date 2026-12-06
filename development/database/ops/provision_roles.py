@@ -85,7 +85,9 @@ API_COLUMNS = {
                      "high_52w_date", "low_52w", "low_52w_date", "currency", "provider"),
     # S4-01 (0030) Insights: the events and their stories; never row_number.
     "news_events": ("id", "batch_id", "rank", "title", "title_url", "symbols", "article_count", "outlet_count",
-                    "first_published_at", "last_published_at", "rule_version", "built_at"),
+                    "first_published_at", "last_published_at", "rule_version", "built_at",
+                    # S4-02/S4-03 (0031): each named company's average score over the event's articles.
+                    "company_sentiment"),
     "news_event_articles": ("id", "news_event_id", "news_article_id", "position"),
     # S4-01 AC4/AC5: which events batch is newest, even one with no event; never payload or content_hash.
     "source_batches": ("id", "source", "record_count", "imported_at"),

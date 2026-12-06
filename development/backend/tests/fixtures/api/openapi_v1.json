@@ -955,6 +955,75 @@
       "title": "EventArticle",
       "type": "object"
     },
+    "EventCompanies": {
+      "properties": {
+        "benefit": {
+          "description": "Favourable coverage (score >= favourable_at), most first",
+          "items": {
+            "$ref": "#/components/schemas/EventCompany"
+          },
+          "title": "Benefit",
+          "type": "array"
+        },
+        "hurt": {
+          "description": "Unfavourable coverage (score <= unfavourable_at), most first",
+          "items": {
+            "$ref": "#/components/schemas/EventCompany"
+          },
+          "title": "Hurt",
+          "type": "array"
+        },
+        "status": {
+          "description": "ok, or not_calculated for an event stored before this existed",
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "status",
+        "hurt",
+        "benefit"
+      ],
+      "title": "EventCompanies",
+      "type": "object"
+    },
+    "EventCompany": {
+      "properties": {
+        "articles": {
+          "description": "How many of the event's articles are scored for this company",
+          "title": "Articles",
+          "type": "integer"
+        },
+        "name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Name"
+        },
+        "score": {
+          "description": "Its average sentiment score over those articles, -1 to 1",
+          "title": "Score",
+          "type": "number"
+        },
+        "ticker": {
+          "title": "Ticker",
+          "type": "string"
+        }
+      },
+      "required": [
+        "ticker",
+        "name",
+        "articles",
+        "score"
+      ],
+      "title": "EventCompany",
+      "type": "object"
+    },
     "Explanation": {
       "properties": {
         "as_of": {
@@ -1234,6 +1303,11 @@
           "title": "Events",
           "type": "array"
         },
+        "favourable_at": {
+          "description": "A company benefits at this average score or above (0.2)",
+          "title": "Favourable At",
+          "type": "number"
+        },
         "limit": {
           "description": "At most this many events are served (5)",
           "title": "Limit",
@@ -1266,6 +1340,11 @@
           "title": "Status",
           "type": "string"
         },
+        "unfavourable_at": {
+          "description": "A company is hurt at this average score or below (-0.2)",
+          "title": "Unfavourable At",
+          "type": "number"
+        },
         "window_days": {
           "description": "Days of news the events cover (7)",
           "title": "Window Days",
@@ -1279,6 +1358,8 @@
         "rule_version",
         "window_days",
         "limit",
+        "favourable_at",
+        "unfavourable_at",
         "events"
       ],
       "title": "InsightsEventsResponse",
@@ -1406,6 +1487,10 @@
           "title": "Articles",
           "type": "array"
         },
+        "companies": {
+          "$ref": "#/components/schemas/EventCompanies",
+          "description": "The companies it names that it is likely to hurt or benefit"
+        },
         "first_published_at": {
           "description": "ISO 8601 UTC",
           "title": "First Published At",
@@ -1454,7 +1539,8 @@
         "outlet_count",
         "first_published_at",
         "last_published_at",
-        "articles"
+        "articles",
+        "companies"
       ],
       "title": "NewsEvent",
       "type": "object"

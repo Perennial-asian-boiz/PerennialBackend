@@ -1496,6 +1496,9 @@ news_events = Table(
     Column("last_published_at", DateTime(timezone=True), nullable=False),
     Column("rule_version", String(16), nullable=False),
     Column("built_at", DateTime(timezone=True), nullable=False),
+    # S4-02/S4-03 (0031): each named company's average article_sentiment over the
+    # event's stories, [{symbol, articles, score}]. NULL on batches from before 0031.
+    Column("company_sentiment", JSONB),
     UniqueConstraint("batch_id", "row_number"),
     UniqueConstraint("batch_id", "rank"),
     CheckConstraint("row_number >= 1", name="row_number"),
@@ -1507,6 +1510,10 @@ news_events = Table(
         name="counts",
     ),
     CheckConstraint("first_published_at <= last_published_at", name="published"),
+    CheckConstraint(
+        "company_sentiment IS NULL OR jsonb_typeof(company_sentiment) = 'array'",
+        name="company_sentiment",
+    ),
 )
 
 # One row per story an event holds, in published order (position 1 = oldest): the

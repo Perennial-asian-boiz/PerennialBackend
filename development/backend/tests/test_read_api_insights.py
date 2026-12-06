@@ -62,6 +62,7 @@ def test_the_top_events_with_their_articles(seeded, api, at):  # noqa: F811
         "first_published_at",
         "last_published_at",
         "articles",
+        "companies",  # S4-03, S4-02
     }
     assert (ceo["rank"], ceo["article_count"], ceo["outlet_count"]) == (1, 3, 3)
     assert ceo["first_published_at"] == "2026-12-01T09:00:00+00:00"

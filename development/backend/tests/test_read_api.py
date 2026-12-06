@@ -121,6 +121,7 @@ COLUMNS = {
         "last_published_at",
         "rule_version",
         "built_at",
+        "company_sentiment",  # S4-03, S4-02 (0031)
     ),
     "news_event_articles": ("id", "news_event_id", "news_article_id", "position"),
     # S4-01 AC4/AC5: which events batch is newest; never payload or content_hash.

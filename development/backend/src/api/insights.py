@@ -16,8 +16,18 @@ still counts: its empty batch means the empty state, never the week before
 
 as_of is the batch's built_at (the run's time), or its imported_at when the
 batch holds no event. Reads only the columns perennial_api is granted.
+
+S4-03 and S4-02: each event also lists the companies it names whose coverage in
+its own articles is unfavourable ("hurt") or favourable ("benefit"). The events
+job stores each company's average article_sentiment score over the event's
+articles (news_events.company_sentiment); a company is hurt at UNFAVOURABLE_AT
+or below and benefits at FAVOURABLE_AT or above. A company has one average per
+event, so it is never on both lists, and one in between is on neither. Nothing
+is added: a company the articles don't name, or with no scored article, is not
+listed. An event stored before the column existed says "not_calculated".
 """
 
+from collections.abc import Mapping
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -46,7 +56,11 @@ EVENT_COLUMNS = (
     "last_published_at",
     "rule_version",
     "built_at",
+    "company_sentiment",
 )
+# S4-02/S4-03: the average score at which coverage counts as favourable or not.
+FAVOURABLE_AT = 0.2
+UNFAVOURABLE_AT = -0.2
 EVENT_ARTICLE_COLUMNS = ("id", "news_event_id", "news_article_id", "position")
 BATCH_COLUMNS = ("id", "source", "record_count", "imported_at")
 ARTICLE_COLUMNS = ("id", "headline", "outlet", "url", "published_at")
@@ -59,6 +73,29 @@ class EventArticle(BaseModel):
     published_at: str = Field(description="ISO 8601 UTC")
 
 
+class EventCompany(BaseModel):
+    ticker: str
+    name: str | None
+    articles: int = Field(
+        description="How many of the event's articles are scored for this company"
+    )
+    score: float = Field(
+        description="Its average sentiment score over those articles, -1 to 1"
+    )
+
+
+class EventCompanies(BaseModel):
+    status: str = Field(
+        description="ok, or not_calculated for an event stored before this existed"
+    )
+    hurt: list[EventCompany] = Field(
+        description="Unfavourable coverage (score <= unfavourable_at), most first"
+    )
+    benefit: list[EventCompany] = Field(
+        description="Favourable coverage (score >= favourable_at), most first"
+    )
+
+
 class NewsEvent(BaseModel):
     rank: int = Field(description="1 = top: most outlets, then articles, then newest")
     title: str = Field(description="One of its articles' headlines, word for word")
@@ -69,6 +106,9 @@ class NewsEvent(BaseModel):
     first_published_at: str = Field(description="ISO 8601 UTC")
     last_published_at: str = Field(description="ISO 8601 UTC")
     articles: list[EventArticle] = Field(description="Oldest first")
+    companies: EventCompanies = Field(
+        description="The companies it names that it is likely to hurt or benefit"
+    )
 
 
 class InsightsEventsResponse(BaseModel):
@@ -86,6 +126,12 @@ class InsightsEventsResponse(BaseModel):
     rule_version: str = Field(description="The grouping rule, e.g. events-v1")
     window_days: int = Field(description="Days of news the events cover (7)")
     limit: int = Field(description="At most this many events are served (5)")
+    favourable_at: float = Field(
+        description="A company benefits at this average score or above (0.2)"
+    )
+    unfavourable_at: float = Field(
+        description="A company is hurt at this average score or below (-0.2)"
+    )
     events: list[NewsEvent] = Field(description="Top first; empty means none qualified")
 
 
@@ -106,6 +152,30 @@ def _newest_batch(conn: Connection) -> Any:
     ).one_or_none()
 
 
+def _companies(stored: Any, names: Mapping[str, str | None]) -> dict[str, Any]:
+    """The event's hurt and benefit lists from its stored company_sentiment."""
+    if not isinstance(stored, list):
+        return {"status": "not_calculated", "hurt": [], "benefit": []}
+    hurt, benefit = [], []
+    for item in stored:
+        score = item.get("score") if isinstance(item, Mapping) else None
+        if not isinstance(score, (int, float)) or not item.get("articles"):
+            continue
+        company = {
+            "ticker": item["symbol"],
+            "name": names.get(item["symbol"]),
+            "articles": int(item["articles"]),
+            "score": float(score),
+        }
+        if score <= UNFAVOURABLE_AT:
+            hurt.append(company)
+        elif score >= FAVOURABLE_AT:
+            benefit.append(company)
+    hurt.sort(key=lambda c: (c["score"], c["ticker"]))
+    benefit.sort(key=lambda c: (-c["score"], c["ticker"]))
+    return {"status": "ok", "hurt": hurt, "benefit": benefit}
+
+
 def served(conn: Connection, at: datetime) -> tuple[dict[str, Any], str]:
     """(body without api_version, ETag). Stored batches never change, so the
     batch id and its freshness at `at` are the ETag."""
@@ -115,6 +185,8 @@ def served(conn: Connection, at: datetime) -> tuple[dict[str, Any], str]:
         "rule_version": RULE_VERSION,
         "window_days": WINDOW.days,
         "limit": LIMIT,
+        "favourable_at": FAVOURABLE_AT,
+        "unfavourable_at": UNFAVOURABLE_AT,
         "stale": False,
         "events": [],
     }
@@ -155,6 +227,16 @@ def served(conn: Connection, at: datetime) -> tuple[dict[str, Any], str]:
                     "published_at": _iso(s.published_at),
                 }
             )
+    tickers = sorted({symbol for r in rows for symbol in r.symbols})
+    names: dict[str, str | None] = {}
+    if tickers:
+        sec = m.securities
+        names = {
+            n.symbol: n.name
+            for n in conn.execute(
+                select(sec.c.symbol, sec.c.name).where(sec.c.symbol.in_(tickers))
+            )
+        }
     events = [
         {
             "rank": r.rank,
@@ -166,6 +248,7 @@ def served(conn: Connection, at: datetime) -> tuple[dict[str, Any], str]:
             "first_published_at": _iso(r.first_published_at),
             "last_published_at": _iso(r.last_published_at),
             "articles": stories[r.id],
+            "companies": _companies(r.company_sentiment, names),
         }
         for r in rows
     ]
