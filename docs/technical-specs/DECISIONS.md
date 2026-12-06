@@ -10,6 +10,36 @@ reader can see *why*, not that the decision is final.
 
 ---
 
+## Companies an event is likely to hurt or benefit (company-sentiment-v1)
+
+**Status:** Proposed (2026-12-06, S4-03 and S4-02)
+**Date:** 2026-12-06 (decision 124)
+**Code:** `development/backend/src/services/events/job.py` (`company_sentiment`), migration 0031 (`news_events.company_sentiment`), `development/backend/src/api/insights.py` (`companies` on each event of `GET /v1/insights/events`)
+
+### Decision
+
+With S4-01's news events (decision 122), S4-02 and S4-03 no longer use GDELT themes and the sector map. For each company an event names, the events job stores the mean of the `article_sentiment` scores (FinBERT, per article and company) over the event's articles. The read API lists a company as **likely to be hurt** when that mean is -0.2 or below, and as **likely to benefit** at 0.2 or above.
+
+- **A story counts once per company.** Same-outlet copies of one story are averaged first.
+- **The newest score per article row is used**, so a new scorer version is picked up as it catches up.
+- **No scored article means no score**, never a zero. That company is on neither list.
+- **The means are stored; the thresholds are applied when serving.** Changing a threshold needs no rerun.
+
+### Why
+
+- **It uses data we already store.** Per-company scoring (`+text3`, `+text4`) already reads "AMD takes share from Intel" differently for each company.
+- **AC 3 (no company on both lists) holds by construction:** a company has one mean per event.
+- **Stored with the event, not computed by the API:** the API role still never reads `article_sentiment`, `finnhub_id` or which company an article row belongs to. The stored value also keeps matching the event's batch.
+
+### Open
+
+- **Only companies the articles name can be listed.** Effects on other companies (airlines in an oil story) would need the sector map, which moves to the backlog.
+- **"Likely" is about how the coverage reads, not a forecast.** The page wording must not say more.
+- **Thresholds (±0.2) and a minimum article count (1 today)** should be checked on staging events before the demo.
+- If S4-01 falls back to GDELT (no-go by 2026-12-08), these stories fall back to the sector map; a draft of that route exists.
+
+---
+
 ## Top company news events (events-v1)
 
 **Status:** Proposed (2026-12-05, S4-01; threshold checked 2026-12-05)

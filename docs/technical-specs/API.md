@@ -390,12 +390,19 @@ This week's top company news events for the Insights page (S4-01). The nightly e
 
 - **Which events:** the newest `news_events` batch (only successful runs store one), its first 5 by rank. Events rank by distinct outlets (as Finnhub names them), then articles, then the newest article. An event needs at least 3 articles from 2 outlets; roundups tagged to more than 4 companies never count. There is no filler: fewer qualifying events means fewer in the list.
 - **Each event:** `title` is one of its articles' headlines, word for word, and `title_url` that article's link. `symbols` are the tickers its articles are stored for, `article_count` / `outlet_count` its counts, `first_published_at` / `last_published_at` its date range (at most 2 days apart), and `articles` its stories oldest first (`headline`, `outlet`, `url`, `published_at`).
+- **Companies likely to be hurt or to benefit (S4-03, S4-02):** each event's `companies` lists the companies it names whose coverage in its own articles is unfavourable (`hurt`) or favourable (`benefit`).
+  - The events job stores, for every ticker in `symbols`, the mean `article_sentiment` score over the event's articles scored for that company (rule `company-sentiment-v1`). A company is `hurt` at `unfavourable_at` (-0.2) or below and in `benefit` at `favourable_at` (0.2) or above.
+  - Each entry has `ticker`, `name`, `articles` (how many of the event's articles are scored for it) and `score` (that mean, -1 to 1). `hurt` is most unfavourable first, `benefit` most favourable first.
+  - A company has one average per event, so it's never on both lists. One in between, or with no scored article, is on neither. Both lists may be empty; the page then shows "No companies identified". No company is added that the articles don't name.
+  - `"status": "not_calculated"` with empty lists for an event stored before migration 0031.
+  - The user's own watchlist isn't read here, so the body is the same for everyone. The page marks a row "On watchlist" from `GET /v1/me/watchlist`.
 - **Freshness:** `as_of` is when the batch was built. `"stale": true` once it is more than 48 hours old (the page shows a notice). After 7 days, `"status": "unavailable", "reason": "expired"` with no events; with no batch at all, `"reason": "no_run"`. A newest batch with no event is `"status": "ok"` with `"events": []`, never the week before.
 - **Headers:** `Cache-Control: no-cache` and an `ETag` that changes with the batch and its freshness; `304` on a matching `If-None-Match`. The `read` rate-limit bucket.
 
 ```json
 {"api_version": "v1", "status": "ok", "reason": null, "as_of": "2026-12-07T17:31:02+00:00",
  "stale": false, "rule_version": "events-v1", "window_days": 7, "limit": 5,
+ "favourable_at": 0.2, "unfavourable_at": -0.2,
  "events": [{"rank": 1, "title": "Nvidia board ousts CEO Jensen Huang",
              "title_url": "https://finnhub.io/api/news?id=123", "symbols": ["NVDA"],
              "article_count": 9, "outlet_count": 4,
@@ -403,10 +410,13 @@ This week's top company news events for the Insights page (S4-01). The nightly e
              "last_published_at": "2026-12-02T20:40:00+00:00",
              "articles": [{"headline": "Nvidia board ousts CEO Jensen Huang", "outlet": "Reuters",
                            "url": "https://finnhub.io/api/news?id=123",
-                           "published_at": "2026-12-01T13:05:00+00:00"}, "..."]}, "... up to 5 ..."]}
+                           "published_at": "2026-12-01T13:05:00+00:00"}, "..."],
+             "companies": {"status": "ok",
+                           "hurt": [{"ticker": "NVDA", "name": "NVIDIA Corp", "articles": 9, "score": -0.61}],
+                           "benefit": []}}, "... up to 5 ..."]}
 ```
 
-The route reads only `news_events` (never `row_number`), `news_event_articles`, `news_articles(id, headline, outlet, url, published_at)` and `source_batches(id, source, record_count, imported_at)` (to find the newest events batch even when it holds no event; never `payload` or `content_hash`).
+The route reads only `news_events` (never `row_number`), `securities` (the company names), `news_event_articles`, `news_articles(id, headline, outlet, url, published_at)` and `source_batches(id, source, record_count, imported_at)` (to find the newest events batch even when it holds no event; never `payload` or `content_hash`).
 
 ## `GET /v1/market-status`
 

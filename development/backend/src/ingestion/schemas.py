@@ -1374,6 +1374,23 @@ RECORD_MODELS.update(daily_prices=DailyPrice)
 ONE_ROW_PER_SECURITY = ONE_ROW_PER_SECURITY | {"daily_prices"}
 
 
+class EventCompanySentiment(BaseModel):
+    """S4-02/S4-03: how an event's articles read for one company it names: the
+    mean article_sentiment score over the event's stories scored for it."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    symbol: Ticker
+    articles: int = Field(ge=0, le=2**31 - 1, strict=True)  # stories with a score
+    score: Optional[float] = Field(ge=-1, le=1)  # None when no story is scored
+
+    @model_validator(mode="after")
+    def _score_with_articles(self) -> "EventCompanySentiment":
+        if (self.score is None) != (self.articles == 0):
+            raise ValueError("a score needs at least one scored article, and only then")
+        return self
+
+
 class NewsEvent(GlobalRecord):
     """S4-01: one event of this week's company news (0030), by rule events-v1.
     Its stories are news_event_articles rows, in published order. built_at, the
@@ -1391,6 +1408,7 @@ class NewsEvent(GlobalRecord):
         "last_published_at",
         "rule_version",
         "built_at",
+        "company_sentiment",
     )
 
     rank: int = Field(ge=1, le=2**31 - 1, strict=True)  # 1 = top
@@ -1407,6 +1425,14 @@ class NewsEvent(GlobalRecord):
     article_ids: List[Annotated[int, Field(gt=0, le=BIGINT_MAX, strict=True)]] = Field(
         min_length=1
     )
+
+    # S4-02/S4-03 (0031): one entry per ticker in symbols, in ticker order.
+    company_sentiment: List[EventCompanySentiment]
+
+    def db_values(self) -> Dict[str, Any]:
+        values = super().db_values()
+        values["company_sentiment"] = [c.model_dump() for c in self.company_sentiment]
+        return values
 
     def child_rows(self) -> List[Dict[str, Any]]:
         return [
@@ -1431,6 +1457,10 @@ class NewsEvent(GlobalRecord):
             raise ValueError("an article appears twice")
         if len(set(self.symbols)) != len(self.symbols):
             raise ValueError("a ticker appears twice")
+        if [c.symbol for c in self.company_sentiment] != sorted(self.symbols):
+            raise ValueError("company_sentiment needs each ticker once, in order")
+        if any(c.articles > self.article_count for c in self.company_sentiment):
+            raise ValueError("a company is scored in more articles than the event has")
         return self
 
 
