@@ -10,6 +10,29 @@ reader can see *why*, not that the decision is final.
 
 ---
 
+## Insights shows each article's own summary as its description
+
+**Status:** Proposed (2026-12-06, S4-01 Insights design)
+**Date:** 2026-12-06 (decision 125)
+**Code:** `development/backend/src/api/insights.py` (`description` and `articles[].summary` on `GET /v1/insights/events`), `development/database/ops/provision_roles.py`
+
+### Decision
+
+The Insights page shows a short description under each event title and under each article headline, as in the Figma Insights frame. The description is the article's `summary` as Finnhub stores it in `news_articles`, word for word; an event's description is its title article's summary. `perennial_api` is granted `news_articles.summary` in addition to the five columns of decision 118's S3-02 grant.
+
+### Why
+
+- **No generated text.** S4-01 rules out an LLM, and the title is already a headline word for word (AC 3). The summary is the outlet's own text, so the description follows the same rule.
+- **It is already stored.** Finnhub returns a summary with each article (cut to 2,000 characters, decision 114); nothing new is fetched.
+
+### Open
+
+- The S3-02 grant refused `summary` only because AC3 did not need it. It is still refused `finnhub_id`, `match_rule` and `content_hash`.
+- Some summaries are empty or repeat the headline; the page then shows none rather than filler.
+- Showing an outlet's summary next to a link to the original is how Finnhub presents it; check the Finnhub terms before a public launch.
+
+---
+
 ## Companies an event is likely to hurt or benefit (company-sentiment-v1)
 
 **Status:** Proposed (2026-12-06, S4-03 and S4-02)

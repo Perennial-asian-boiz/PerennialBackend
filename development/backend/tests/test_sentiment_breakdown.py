@@ -277,7 +277,9 @@ def test_the_api_may_read_only_the_breakdown_columns():
     assert roles.API_COLUMNS["ticker_sentiment_items"] == (
         "id", "ticker_sentiment_id", "kind", "news_article_id", "label", "weight", "item_at")
     # AC3 (test_read_api_sentiment_articles): only what the top-articles list shows
-    assert roles.API_COLUMNS["news_articles"] == ("id", "headline", "outlet", "url", "published_at")
+    assert roles.API_COLUMNS["news_articles"] == (
+        "id", "headline", "outlet", "url", "published_at", "summary"
+    )
     for table in ("article_sentiment", "social_posts", "ingestion_runs"):
         assert table not in roles.API_TABLES and table not in roles.API_COLUMNS, table
 

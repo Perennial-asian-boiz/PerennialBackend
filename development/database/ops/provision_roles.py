@@ -77,9 +77,9 @@ API_COLUMNS = {
     "ticker_sentiment": ("id", "batch_id", "security_id", "tallied_on", "value"),
     "ticker_sentiment_items": ("id", "ticker_sentiment_id", "kind", "news_article_id", "label", "weight",
                                "item_at"),
-    # S3-02 AC3: the top articles' headline, publisher and link; never summary, content_hash,
-    # finnhub_id or match_rule.
-    "news_articles": ("id", "headline", "outlet", "url", "published_at"),
+    # S3-02 AC3: the top articles' headline, publisher and link; S4-01's Insights descriptions:
+    # their summary (decision 125). Never content_hash, finnhub_id or match_rule.
+    "news_articles": ("id", "headline", "outlet", "url", "published_at", "summary"),
     # S3-01: the price endpoint (decision 118); never row_number or quoted_at.
     "daily_prices": ("id", "batch_id", "security_id", "trading_date", "close", "previous_close", "high_52w",
                      "high_52w_date", "low_52w", "low_52w_date", "currency", "provider"),
