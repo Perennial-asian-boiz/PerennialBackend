@@ -1,11 +1,13 @@
-"""fair-value-v1: registration, migration 0032's CHECKs and the derived run. Synthetic only.
+"""Fair value: registration, migration 0032's CHECKs and the derived run. Synthetic only.
 
 Pinned:
 * fair_values is appended to the source vocabulary with its own lock key, is one
   row per security from canonical tickers, and keeps only its envelope keys.
-* fundamentals accepts the capex and cash line items; EDGAR maps them.
+* fundamentals accepts the model's new line items; EDGAR maps them, including
+  capex under its other names and the cover-page share count from dei.
 * The table refuses a range that isn't positive and ordered, an ok row with a
-  reason, an unavailable row with a range, and unknown reasons or assumed_zero.
+  reason or an unknown method, an unavailable row with a range, and unknown
+  reasons, share bases or assumed_zero items.
 * derive_fair_values values the latest successful fundamentals batch, names it in
   run_dependencies, stores one row per security (unavailable ones with their
   reason), reuses the batch for unchanged input, and without a fundamentals
@@ -13,6 +15,7 @@ Pinned:
 """
 
 from datetime import date
+from statistics import mean
 
 import pytest
 import sqlalchemy as sa
@@ -26,6 +29,7 @@ from src.ingestion.importer import CollectionOutcome, import_collection
 from src.ingestion.schemas import FairValue
 from src.pipeline.lifecycle import SOURCE_LOCK_KEYS
 from src.services.fair_value.job import derive_fair_values
+from src.services.fair_value.model import present_value
 from src.services.fundamentals import edgar
 from test_fundamentals import fact, seed
 
@@ -49,18 +53,49 @@ def test_it_is_one_row_per_security_from_canonical_tickers():
 
 
 def test_the_envelope_keeps_only_the_rule_and_counts():
-    kept = sanitize_envelope("fair_values", {"model_version": "fair-value-v1", "valued": 3, "note": "x"})
-    assert kept == {"model_version": "fair-value-v1", "valued": 3}
+    kept = sanitize_envelope(
+        "fair_values", {"model_version": "fair-value-v2", "margin_years": 3, "valued": 3, "note": "x"})
+    assert kept == {"model_version": "fair-value-v2", "margin_years": 3, "valued": 3}
 
 
-def test_edgar_maps_capex_and_cash_into_line_items():
-    facts = {"us-gaap": {
-        "PaymentsToAcquirePropertyPlantAndEquipment": {"units": {"USD": [fact(40, YEARS[-1])]}},
-        "CashAndCashEquivalentsAtCarryingValue": {"units": {"USD": [fact(90, YEARS[-1], flow=False)]}},
-    }}
-    found = {(v.line_item, v.value) for v in edgar.annual_values(facts)}
-    assert found == {("capex", 40), ("cash", 90)}
-    assert {"capex", "cash"} <= set(models.FUNDAMENTAL_LINE_ITEMS)
+NEW_ITEMS = (
+    "capex", "cash", "capitalized_software", "stock_based_compensation", "short_term_investments",
+    "debt_current", "long_term_debt_current", "short_term_borrowings", "preferred_equity",
+    "net_income_common", "shares_outstanding",
+)
+
+
+def test_edgar_maps_the_model_inputs_into_line_items():
+    end, cover = YEARS[-1], date(2026, 2, 15)
+
+    def usd(val, flow=True):
+        return {"units": {"USD": [fact(val, end, flow=flow)]}}
+
+    facts = {
+        "us-gaap": {
+            "PaymentsToAcquireOtherPropertyPlantAndEquipment": usd(40),  # capex's other name
+            "PaymentsToDevelopSoftware": usd(5),
+            "ShareBasedCompensation": usd(7),
+            "CashAndCashEquivalentsAtCarryingValue": usd(90, flow=False),
+            "MarketableSecuritiesCurrent": usd(30, flow=False),
+            "DebtCurrent": usd(12, flow=False),
+            "LongTermDebtCurrent": usd(8, flow=False),
+            "CommercialPaper": usd(4, flow=False),
+            "PreferredStockValue": usd(3, flow=False),
+            "NetIncomeLossAvailableToCommonStockholdersBasic": usd(20),
+        },
+        "dei": {"EntityCommonStockSharesOutstanding": {
+            "units": {"shares": [fact(95, cover, flow=False, filed=cover)]}}},
+    }
+    found = {(v.line_item, v.fiscal_year_end, v.value) for v in edgar.annual_values(facts)}
+    assert found == {
+        ("capex", end, 40), ("capitalized_software", end, 5), ("stock_based_compensation", end, 7),
+        ("cash", end, 90), ("short_term_investments", end, 30), ("debt_current", end, 12),
+        ("long_term_debt_current", end, 8), ("short_term_borrowings", end, 4),
+        ("preferred_equity", end, 3), ("net_income_common", end, 20),
+        ("shares_outstanding", cover, 95),  # dated by the cover page
+    }
+    assert set(NEW_ITEMS) <= set(models.FUNDAMENTAL_LINE_ITEMS)
 
 
 # ── migration 0032's CHECKs (database) ───────────────────
@@ -73,14 +108,15 @@ OK_ROW = {
     "base": 20,
     "high": 30,
     "currency": "USD",
+    "share_basis": "current",
     "assumed_zero": [],
-    "model_version": "fair-value-v1",
+    "model_version": "fair-value-v2",
 }
 UNAVAILABLE_ROW = {
     "status": "unavailable",
-    "unavailable_reason": "bank",
+    "unavailable_reason": "low_return_on_equity",
     "assumed_zero": [],
-    "model_version": "fair-value-v1",
+    "model_version": "fair-value-v2",
 }
 
 
@@ -100,7 +136,7 @@ def _stored(engine, source="fair_values"):
 
 
 @pytest.mark.db
-@pytest.mark.parametrize("row", [OK_ROW, UNAVAILABLE_ROW])
+@pytest.mark.parametrize("row", [OK_ROW, {**OK_ROW, "method": "book_value"}, UNAVAILABLE_ROW])
 def test_the_table_accepts_ok_and_unavailable_rows(engine, row):
     batch, security = _stored(engine)
     with engine.begin() as conn:
@@ -113,8 +149,10 @@ def test_the_table_accepts_ok_and_unavailable_rows(engine, row):
     [
         {**OK_ROW, "low": 0},
         {**OK_ROW, "low": 40},
-        {**OK_ROW, "unavailable_reason": "bank"},
+        {**OK_ROW, "unavailable_reason": "foreign_filer"},
+        {**OK_ROW, "method": "multiples"},
         {**OK_ROW, "currency": "EUR"},
+        {**OK_ROW, "share_basis": "basic"},
         {**OK_ROW, "assumed_zero": ["equity"]},
         {**UNAVAILABLE_ROW, "unavailable_reason": None},
         {**UNAVAILABLE_ROW, "unavailable_reason": "made_up"},
@@ -128,10 +166,10 @@ def test_the_table_refuses_inconsistent_rows(engine, row):
 
 
 @pytest.mark.db
-def test_fundamentals_accepts_capex_and_cash(engine):
+def test_fundamentals_accepts_the_new_line_items(engine):
     batch, security = _stored(engine, "fundamentals")
     with engine.begin() as conn:
-        for n, item in enumerate(("capex", "cash"), start=1):
+        for n, item in enumerate(NEW_ITEMS, start=1):
             conn.execute(insert(models.fundamentals).values(
                 batch_id=batch, security_id=security, row_number=n, fiscal_year_end=YEARS[-1],
                 line_item=item, value=1, unit="USD", concept="X", form="10-K", filed=YEARS[-1]))
@@ -148,11 +186,21 @@ def _line(ticker, item, values, *, unit="USD", form="10-K"):
     ]
 
 
-def _company(ticker):
+def _company(ticker, capex=(50, 50, 60, 100)):
     return (
         _line(ticker, "revenue", [1000, 1100, 1210, 1331])
         + _line(ticker, "operating_cash_flow", [200, 220, 240, 300])
-        + _line(ticker, "capex", [50, 50, 60, 100])
+        + _line(ticker, "capex", list(capex))
+        + _line(ticker, "diluted_shares", [100, 100, 100, 100], unit="shares")
+    )
+
+
+def _bank(ticker):
+    return (
+        _line(ticker, "revenue", [500, 520, 540, 560])
+        + _line(ticker, "noninterest_expense", [300, 310, 320, 330])
+        + _line(ticker, "net_income", [110, 120, 130, 140])
+        + _line(ticker, "equity", [1000, 1100, 1200, 1300])
         + _line(ticker, "diluted_shares", [100, 100, 100, 100], unit="shares")
     )
 
@@ -168,8 +216,8 @@ def _fundamentals(engine, records):
 
 @pytest.mark.db
 def test_the_latest_fundamentals_batch_is_valued_with_lineage(engine):
-    seed(engine, "ZZFV", "ZZBK")
-    records = _company("ZZFV") + _company("ZZBK") + _line("ZZBK", "noninterest_expense", [5, 5, 5, 5])
+    seed(engine, "ZZFV", "ZZBK", "ZZNF")
+    records = _company("ZZFV") + _bank("ZZBK") + _company("ZZNF", capex=(250, 250, 250, 400))
     fundamentals = _fundamentals(engine, records)
 
     result = derive_fair_values(engine)
@@ -181,13 +229,19 @@ def test_the_latest_fundamentals_batch_is_valued_with_lineage(engine):
         envelope = conn.execute(select(models.source_batches.c.payload).where(
             models.source_batches.c.id == result.batch_id)).scalar_one()["envelope"]
     assert dependency == fundamentals
-    ok, bank = rows["ZZFV"], rows["ZZBK"]
-    assert ok["status"] == "ok" and float(ok["base"]) == 39.76  # no net cash: 41.76 - 200/100
-    assert ok["assumed_zero"] == ["cash", "long_term_debt"] and ok["currency"] == "USD"
-    assert bank["status"] == "unavailable" and bank["unavailable_reason"] == "bank"
-    assert bank["low"] is None
+    ok, bank, negative = rows["ZZFV"], rows["ZZBK"], rows["ZZNF"]
+    margin = mean([(220 - 50) / 1100, (240 - 60) / 1210, (300 - 100) / 1331])
+    base = present_value(margin * 1331, 0.1, 0.095) / 100  # no cash, debt or stock pay reported
+    assert ok["status"] == "ok" and ok["method"] == "dcf" and float(ok["base"]) == round(base, 2)
+    assert ok["assumed_zero"] == ["cash", "debt", "stock_based_compensation"]
+    assert ok["currency"] == "USD" and ok["share_basis"] == "diluted"
+    assert bank["status"] == "ok" and bank["method"] == "book_value"
+    assert float(bank["book_value_per_share"]) == 13 and bank["free_cash_flow"] is None
+    assert negative["status"] == "unavailable" and negative["low"] is None
+    assert negative["unavailable_reason"] == "negative_free_cash_flow"
+    assert envelope["model_version"] == "fair-value-v2"
     assert (envelope["valued"], envelope["unavailable_count"], envelope["input_batch_id"]) == (
-        1, 1, fundamentals)
+        2, 1, fundamentals)
 
     assert derive_fair_values(engine).reused_batch
 

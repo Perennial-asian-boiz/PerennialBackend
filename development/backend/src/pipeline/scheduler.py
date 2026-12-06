@@ -118,7 +118,7 @@ def run_once(job: str = "pipeline", settings: Settings | None = None) -> int:
 
         return run_events_once(settings)
 
-    if job == "fair_values":  # fair-value-v1: the DCF range, after fundamentals
+    if job == "fair_values":  # fair value: the range, after fundamentals
         from src.services.fair_value.job import run_once as run_fair_values_once
 
         return run_fair_values_once(settings)

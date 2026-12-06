@@ -52,7 +52,7 @@ CANONICAL_ONLY_SOURCES |= {"ticker_sentiment", "company_scores", "score_explanat
 CANONICAL_ONLY_SOURCES |= {"social_posts", "article_sentiment"}
 # S3-01 prices plan from the published watchlist too.
 CANONICAL_ONLY_SOURCES |= {"daily_prices"}
-# fair-value-v1 derives from fundamentals' canonical symbols.
+# Fair value derives from fundamentals' canonical symbols.
 CANONICAL_ONLY_SOURCES |= {"fair_values"}
 
 UNRESOLVED = "unresolved"

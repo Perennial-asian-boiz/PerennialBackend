@@ -258,7 +258,7 @@
     },
     "/v1/securities/{symbol}/fair-value": {
       "get": {
-        "description": "A security's fair value range per share (fair-value-v1, a discounted cash\nflow over its SEC filings), the inputs and assumptions behind it, and where the\nlatest licensed close sits against it.\n\n200 with status \"unavailable\" and a reason when there is no range for it; 404\nonly for an unknown ticker.",
+        "description": "A security's fair value range per share (fair-value-v2: a discounted cash\nflow over its SEC filings, or book value for banks), the inputs and assumptions\nbehind it, and where the latest licensed close sits against it.\n\n200 with status \"unavailable\" and a reason when there is no range for it; 404\nonly for an unknown ticker.",
         "operationId": "get_fair_value_v1_securities__symbol__fair_value_get",
         "parameters": [
           {
@@ -1166,6 +1166,18 @@
           "title": "Assumed Zero",
           "type": "array"
         },
+        "book_value_per_share": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "book_value: common equity per share",
+          "title": "Book Value Per Share"
+        },
         "cash": {
           "anyOf": [
             {
@@ -1175,9 +1187,10 @@
               "type": "null"
             }
           ],
+          "description": "dcf: cash and short-term investments",
           "title": "Cash"
         },
-        "diluted_shares": {
+        "debt": {
           "anyOf": [
             {
               "type": "number"
@@ -1186,7 +1199,20 @@
               "type": "null"
             }
           ],
-          "title": "Diluted Shares"
+          "description": "dcf: long-term and current debt",
+          "title": "Debt"
+        },
+        "fcf_margin": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "dcf: the average free cash flow margin over margin_years",
+          "title": "Fcf Margin"
         },
         "free_cash_flow": {
           "anyOf": [
@@ -1197,7 +1223,7 @@
               "type": "null"
             }
           ],
-          "description": "Operating cash flow - capex",
+          "description": "dcf: fcf_margin x revenue; free cash flow is operating cash flow - capex - capitalized software - stock-based compensation",
           "title": "Free Cash Flow"
         },
         "growth_rate": {
@@ -1209,10 +1235,10 @@
               "type": "null"
             }
           ],
-          "description": "Starting growth, capped",
+          "description": "dcf: starting growth, capped",
           "title": "Growth Rate"
         },
-        "long_term_debt": {
+        "return_on_equity": {
           "anyOf": [
             {
               "type": "number"
@@ -1221,15 +1247,69 @@
               "type": "null"
             }
           ],
-          "title": "Long Term Debt"
+          "description": "book_value: the average return on equity over roe_years",
+          "title": "Return On Equity"
+        },
+        "revenue": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "dcf: the latest year's revenue",
+          "title": "Revenue"
+        },
+        "share_basis": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "current (the latest 10-K's cover page) or diluted (the year's average)",
+          "title": "Share Basis"
+        },
+        "shares": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Shares"
+        },
+        "stock_based_compensation": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "dcf: the latest year's stock-based compensation",
+          "title": "Stock Based Compensation"
         }
       },
       "required": [
+        "revenue",
+        "fcf_margin",
         "free_cash_flow",
+        "stock_based_compensation",
         "growth_rate",
         "cash",
-        "long_term_debt",
-        "diluted_shares",
+        "debt",
+        "book_value_per_share",
+        "return_on_equity",
+        "shares",
+        "share_basis",
         "assumed_zero"
       ],
       "title": "FairValueInputs",
@@ -1334,6 +1414,7 @@
               "type": "null"
             }
           ],
+          "description": "dcf, or book_value for banks",
           "examples": [
             "dcf"
           ],
@@ -1349,7 +1430,7 @@
             }
           ],
           "examples": [
-            "fair-value-v1"
+            "fair-value-v2"
           ],
           "title": "Model Version"
         },

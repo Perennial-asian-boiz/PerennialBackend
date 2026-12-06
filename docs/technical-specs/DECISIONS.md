@@ -40,33 +40,74 @@ With S4-01's news events (decision 122), S4-02 and S4-03 no longer use GDELT the
 
 ---
 
-## Fair value: a DCF range per share from SEC filings, and the API reads it
+## Fair value: a range per share from SEC filings, and the API reads it
 
-**Status:** Proposed (Hong, 2026-12-01), for Bryan's review
-**Date:** 2026-12-01 (decision 123, Company page Price Breakdown)
-**Code:** `development/backend/src/services/fair_value/` (`model.py`, `job.py`), `development/backend/src/api/fair_value.py`, migration `0032`, `development/database/ops/provision_roles.py` (`API_COLUMNS["fair_values"]`)
+**Status:** Proposed (Hong, 2026-12-01; v2 agreed with Aalind on #127, 2026-12-02), for Bryan's review
+**Date:** 2026-12-02 (decision 123, Company page Price Breakdown)
+**Code:** `development/backend/src/services/fair_value/` (`model.py`, `job.py`), `development/backend/src/api/fair_value.py`, `development/backend/src/services/fundamentals/edgar.py`, migration `0032`, `development/database/ops/provision_roles.py` (`API_COLUMNS["fair_values"]`)
 
 ### Decision
 
-The Price Breakdown's "fair value range" is **fair-value-v1**, our own discounted cash flow (DCF) over SEC EDGAR filings. No provider is used: analyst targets need a paid plan, and FMP's DCF and Morningstar's fair values have no display licence (decision 95).
+The Price Breakdown's "fair value range" is **fair-value-v2**, our own model over SEC EDGAR filings. No provider is used: analyst targets need a paid plan, and FMP's DCF and Morningstar's fair values have no display licence (decision 95). v1 was never stored outside test databases; v2 replaces it.
 
-- **Inputs** (the latest fiscal year with operating cash flow): free cash flow = operating cash flow - capex; starting growth = the fundamentals score's 3-year revenue growth, capped to [0, 20%]; cash, long-term debt and diluted shares. Two new fundamentals line items, `capex` and `cash`, come from EDGAR (migration 0032 widens the `line_item` CHECK). Missing cash or long-term debt counts as 0 and is listed in `assumed_zero`.
-- **Model:** 10 years with growth fading in a straight line to 2.5%, then a terminal value at 2.5%. Three scenarios give the range: low (half the growth, 11% discount), base (the growth, 9.5%) and high (1.5x the growth, capped, 8%). Per share = (present value + cash - long-term debt) / diluted shares.
-- **Never a guessed number:** a company is `unavailable` with one reason when the model doesn't fit: a bank (`bank`), a 20-F/40-F filer (`foreign_filer`: its US listing is often an ADR, whose share ratio SEC data doesn't give), non-USD reporting, a missing input (`no_operating_cash_flow`, `no_capex`, `no_shares`, `insufficient_history`), `negative_free_cash_flow`, or a scenario whose equity value isn't positive.
-- **Stored, not computed per request:** a derived run (`--job fair_values`, after fundamentals) writes an immutable `fair_values` batch, one row per security, with every input and the model version. Unchanged filings reuse the batch.
+- **Most companies: a discounted cash flow (`method: dcf`)**, for the latest fiscal year with operating cash flow.
+  - **Free cash flow** = the average free cash flow *margin* of the last 3 years × the latest revenue. A year's free cash flow is operating cash flow - capex - capitalized software - **stock-based compensation**. Stock pay is a real cost that operating cash flow adds back. Averaging the margin, not the amount, smooths a heavy-capex year (AMZN) or a cyclical peak (MU) without pulling a fast grower (NVDA) back to its smaller past.
+  - **Growth:** the fundamentals score's 3-year revenue growth, capped to [0, 20%]. It fades in a straight line to 2.5% over 10 years, then a terminal value at 2.5%.
+  - **Three scenarios** give the range: low (half the growth, 11% discount), base (the growth, 9.5%) and high (1.5x the growth, capped, 8%).
+  - **Per share** = (present value + cash and short-term investments - debt) / shares.
+  - **Debt** is long-term plus current debt, never counted twice: `LongTermDebt` already includes current maturities, so only short-term borrowings are added to it; otherwise `DebtCurrent` is added, or else current maturities plus short-term borrowings.
+  - **Shares** are the latest 10-K's cover-page count when it is dated within about a year after the fiscal year end and within 0.5-1.5x of the diluted count. Otherwise they're the year's diluted count, which catches multi-class companies whose cover lists one class. `share_basis` says which.
+- **Banks: book value (`method: book_value`).** Cash flow doesn't measure a bank. Per share = book value per share × (ROE - 2.5%) / (discount rate - 2.5%), with the same three rates. ROE is the 3-year average of net income to common shareholders over average common equity (equity - preferred). A bank whose ROE is no more than 2.5% is `low_return_on_equity`.
+- **New SEC line items** (migration 0032 widens `fundamentals.line_item`):
+  - `capex`: under five concept names, the first reported in a year wins;
+  - `cash`, `short_term_investments`, `capitalized_software`, `stock_based_compensation`;
+  - `debt_current`, `long_term_debt_current`, `short_term_borrowings`;
+  - `preferred_equity`, `net_income_common`;
+  - `shares_outstanding`: dei's cover-page count, dated by the cover date.
+
+  Missing cash, debt or stock pay counts as 0 and is listed in `assumed_zero`.
+- **Never a guessed number:** a company is `unavailable` with one reason when the model doesn't fit:
+  - `foreign_filer`: a 20-F/40-F filer. Its US listing is often an ADR, whose share ratio SEC data doesn't give.
+  - `non_usd_reporting`.
+  - A missing input: `no_operating_cash_flow`, `no_capex`, `no_shares`, `insufficient_history`.
+  - `negative_free_cash_flow`, including after stock pay.
+  - `negative_equity_value`.
+  - `low_return_on_equity`.
+- **Stored, not computed per request:** a derived run (`--job fair_values`, after fundamentals) writes an immutable `fair_values` batch, one row per security, with every input, the method and the model version. Unchanged filings reuse the batch.
 - **The grant:** `perennial_api` gets column-level SELECT on every `fair_values` column (the range, status, reason and inputs; there is no `row_number`). Like decisions 113 and 118, it's an exception to "published data only".
 - **Served:** `GET /v1/securities/{symbol}/fair-value` adds `position` (below, in or above the range) from the latest licensed close (decision 118's rule), so the licence check stays in one place.
+- **Wording ships with the range** (same frontend release):
+  - "Estimated fair value (DCF, as of FY …)", with the assumptions one tap away.
+  - Badges: "Price below estimate", "Within estimate", "Price above estimate".
+  - Never "buy", "undervalued" or "overvalued".
+  - When unavailable, the plain reason.
+  - The Terms page (frontend #35) already states that Perennial isn't financial advice.
 
 ### Why, and what to check
 
-The coverage probe (2026-12-01, read-only, the 169 watchlist companies) valued 100 with this model. Of the rest: 28 have negative free cash flow, 6 are banks, about 35 lack an input or file a 20-F.
+**Coverage.** The committed code over the 169 watchlist companies (2026-12-02, read-only, SEC companyfacts) values 94: 90 by DCF and 4 banks by book value. The rest:
 
-On the companies with a licensed price, the median price was about 2x the base value, and most priced above the high end. A longer explicit period barely changed that. It's what a DCF on trailing cash flow says about a large-cap list, not a bug, and the assumptions were not tuned to make prices look fair.
+| Reason | Companies |
+|---|---|
+| Negative free cash flow after stock pay | 31 (mostly pre-profit biotech and space companies) |
+| Foreign filers | 11 |
+| No SEC data | 10 |
+| Insufficient history | 10 |
+| No capex | 8 |
+| No shares | 2 |
+| Negative equity value | 2 |
+| Low return on equity | 1 (SOFI) |
 
-**Open for the team:**
-1. Whether these assumptions are right for the demo.
-2. Whether a peer-multiples fallback (price-to-sales for companies with negative free cash flow, price-to-book for banks) should cover the rest as `fair-value-v2`.
-3. The page's wording. Show it as an estimate with its assumptions, never as advice; S4-07's terms state that Perennial isn't financial advice.
+**What changed from v1, on the same companies.** Each change was tested alone first (#127):
+- The capex names and the bank method add LLY, VZ, ADP, GLW, HOOD, O, JPM, GS, AXP and C.
+- Stock pay lowers tech companies the most (META, GOOGL, TTD).
+- Short-term investments, current debt and the current share count each move values by a few percent.
+
+**Price vs range.** On the companies with a licensed price, the median price is about 2x the base value, and most price above the high end. It's what a model on past cash flow says about a large-cap list: the market prices in growth that filings don't show yet (LLY is the extreme case). The assumptions were not tuned to make prices look fair. That's why the wording above has to ship with the range.
+
+**Open:**
+1. A peer-multiples fallback for companies with negative free cash flow, once sectors are settled.
+2. ADR ratios and exchange rates for foreign filers.
 
 ---
 

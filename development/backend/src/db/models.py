@@ -78,7 +78,7 @@ PRICE_SOURCES: tuple[str, ...] = ("daily_prices",)
 # Each event names several companies, so its rows have no securities FK, but it
 # isn't a GDELT source (SUBJECTLESS_SOURCES drive GDELT's staleness advisory).
 EVENT_SOURCES: tuple[str, ...] = ("news_events",)
-# fair-value-v1 (src/services/fair_value): a DCF range derived from fundamentals.
+# Fair value (src/services/fair_value): a range derived from fundamentals.
 FAIR_VALUE_SOURCES: tuple[str, ...] = ("fair_values",)
 # The closed source vocabulary (CHECKs, CLI, locks). Append only; lifecycle lock
 # keys are explicit per source (SOURCE_LOCK_KEYS).
@@ -950,8 +950,18 @@ FUNDAMENTAL_LINE_ITEMS = (
     "equity",
     "diluted_shares",
     "noninterest_expense",
-    "capex",  # fair-value-v1 (migration 0032)
+    # fair value (migration 0032)
+    "capex",
     "cash",
+    "capitalized_software",
+    "stock_based_compensation",
+    "short_term_investments",
+    "debt_current",
+    "long_term_debt_current",
+    "short_term_borrowings",
+    "preferred_equity",
+    "net_income_common",
+    "shares_outstanding",
 )
 FUNDAMENTAL_SCORE_MODELS = ("general", "bank")
 FUNDAMENTAL_MISSING_CODES = (
@@ -1547,11 +1557,11 @@ news_event_articles = Table(
 Index("ix_news_event_articles_news_article_id", news_event_articles.c.news_article_id)
 
 SOURCE_TABLES.update(news_events=news_events)
-# fair-value-v1 (src/services/fair_value): one row per security in a fundamentals
-# batch. "ok" rows carry the low/base/high per-share range and the inputs behind it;
-# "unavailable" rows carry one reason and no range.
+# fair value (src/services/fair_value): one row per security in a fundamentals
+# batch. "ok" rows carry the low/base/high per-share range and the inputs behind it
+# (a DCF, or book value for banks); "unavailable" rows carry one reason and no range.
+FAIR_VALUE_METHODS = ("dcf", "book_value")
 FAIR_VALUE_REASONS = (
-    "bank",
     "foreign_filer",
     "non_usd_reporting",
     "no_operating_cash_flow",
@@ -1560,8 +1570,10 @@ FAIR_VALUE_REASONS = (
     "insufficient_history",
     "negative_free_cash_flow",
     "negative_equity_value",
+    "low_return_on_equity",
 )
-FAIR_VALUE_ASSUMED_ZERO = ("cash", "long_term_debt")
+FAIR_VALUE_ASSUMED_ZERO = ("cash", "debt", "stock_based_compensation")
+FAIR_VALUE_SHARE_BASES = ("current", "diluted")
 
 fair_values = Table(
     "fair_values",
@@ -1572,16 +1584,25 @@ fair_values = Table(
     Column("fiscal_year_end", Date),
     Column("status", String(16), nullable=False),
     Column("unavailable_reason", String(32)),
-    Column("method", String(8)),
+    Column("method", String(16)),
     Column("low", Numeric(20, 6)),
     Column("base", Numeric(20, 6)),
     Column("high", Numeric(20, 6)),
     Column("currency", String(3)),
+    # dcf inputs: free cash flow = the average margin x revenue, after stock pay
+    Column("revenue", Numeric(24, 2)),
+    Column("fcf_margin", Numeric(16, 6)),
     Column("free_cash_flow", Numeric(24, 2)),
+    Column("stock_based_compensation", Numeric(24, 2)),
     Column("growth_rate", Numeric(16, 6)),
     Column("cash", Numeric(24, 2)),
-    Column("long_term_debt", Numeric(24, 2)),
-    Column("diluted_shares", Numeric(24, 2)),
+    Column("debt", Numeric(24, 2)),
+    # book_value inputs (banks)
+    Column("book_value_per_share", Numeric(20, 6)),
+    Column("return_on_equity", Numeric(16, 6)),
+    # both
+    Column("shares", Numeric(24, 2)),
+    Column("share_basis", String(8)),
     Column("assumed_zero", ARRAY(String(32)), nullable=False),
     Column("model_version", String(32), nullable=False),
     UniqueConstraint("batch_id", "security_id"),
@@ -1593,8 +1614,13 @@ fair_values = Table(
     ),
     # ok: a positive, ordered range in USD and no reason; unavailable: a reason, no range.
     CheckConstraint(
-        "(status = 'ok' AND unavailable_reason IS NULL AND method = 'dcf'"
-        " AND currency = 'USD' AND low > 0 AND low <= base AND base <= high)"
+        "share_basis IS NULL OR " + _in("share_basis", FAIR_VALUE_SHARE_BASES),
+        name="share_basis",
+    ),
+    CheckConstraint(
+        "(status = 'ok' AND unavailable_reason IS NULL"
+        " AND " + _in("method", FAIR_VALUE_METHODS) + " AND currency = 'USD'"
+        " AND low > 0 AND low <= base AND base <= high)"
         " OR (status = 'unavailable' AND unavailable_reason IS NOT NULL"
         " AND method IS NULL AND low IS NULL AND base IS NULL AND high IS NULL"
         " AND currency IS NULL)",

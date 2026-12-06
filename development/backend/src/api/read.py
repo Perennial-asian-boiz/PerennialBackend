@@ -1076,9 +1076,9 @@ def get_price(symbol: str, request: Request) -> Response:
     responses=SCORE_RESPONSES,
 )
 def get_fair_value(symbol: str, request: Request) -> Response:
-    """A security's fair value range per share (fair-value-v1, a discounted cash
-    flow over its SEC filings), the inputs and assumptions behind it, and where the
-    latest licensed close sits against it.
+    """A security's fair value range per share (fair-value-v2: a discounted cash
+    flow over its SEC filings, or book value for banks), the inputs and assumptions
+    behind it, and where the latest licensed close sits against it.
 
     200 with status "unavailable" and a reason when there is no range for it; 404
     only for an unknown ticker.

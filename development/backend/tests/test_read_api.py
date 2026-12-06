@@ -36,7 +36,15 @@ FULL_TABLES = (
     "security_identifiers",
     "current_scores",  # Sprint 2: the scores pointer
 )
-_SCORE_PARTS = ("value", "nominal_weight", "weight", "contribution", "input_as_of", "input_version", "record_id")
+_SCORE_PARTS = (
+    "value",
+    "nominal_weight",
+    "weight",
+    "contribution",
+    "input_as_of",
+    "input_version",
+    "record_id",
+)
 COLUMNS = {
     # S1-12: the API also reads the stored summary (never summary_grade or description_digest).
     "company_profiles": (
@@ -61,7 +69,11 @@ COLUMNS = {
         "score_version",
         "missing",
         "recommended",
-        *(f"{c}_{p}" for c in ("fundamentals", "sentiment", "event_exposure") for p in _SCORE_PARTS),
+        *(
+            f"{c}_{p}"
+            for c in ("fundamentals", "sentiment", "event_exposure")
+            for p in _SCORE_PARTS
+        ),
     ),
     "score_explanations": (
         "id",
@@ -89,7 +101,14 @@ COLUMNS = {
     # weights; never a headline, URL, post id or score.
     "ticker_sentiment": ("id", "batch_id", "security_id", "tallied_on", "value"),
     "ticker_sentiment_items": (
-        "id", "ticker_sentiment_id", "kind", "news_article_id", "label", "weight", "item_at"),
+        "id",
+        "ticker_sentiment_id",
+        "kind",
+        "news_article_id",
+        "label",
+        "weight",
+        "item_at",
+    ),
     # S3-02 AC3: the top articles' headline, publisher and link only.
     "news_articles": ("id", "headline", "outlet", "url", "published_at"),
     # S3-01 (decision 118): the price snapshot; never row_number or quoted_at.
@@ -126,7 +145,7 @@ COLUMNS = {
     "news_event_articles": ("id", "news_event_id", "news_article_id", "position"),
     # S4-01 AC4/AC5: which events batch is newest; never payload or content_hash.
     "source_batches": ("id", "source", "record_count", "imported_at"),
-    # fair-value-v1 (0032): the range and every input behind it.
+    # fair value (0032): the range and every input behind it.
     "fair_values": (
         "id",
         "batch_id",
@@ -139,11 +158,17 @@ COLUMNS = {
         "base",
         "high",
         "currency",
+        "revenue",
+        "fcf_margin",
         "free_cash_flow",
+        "stock_based_compensation",
         "growth_rate",
         "cash",
-        "long_term_debt",
-        "diluted_shares",
+        "debt",
+        "book_value_per_share",
+        "return_on_equity",
+        "shares",
+        "share_basis",
         "assumed_zero",
         "model_version",
     ),
@@ -193,7 +218,9 @@ def _drop_roles(engine, names):
     with engine.begin() as conn:
         admin = conn.execute(text("SELECT current_user")).scalar()
         for name in names:
-            if conn.execute(text("SELECT 1 FROM pg_roles WHERE rolname = :r"), {"r": name}).scalar():
+            if conn.execute(
+                text("SELECT 1 FROM pg_roles WHERE rolname = :r"), {"r": name}
+            ).scalar():
                 conn.execute(text(f'REASSIGN OWNED BY "{name}" TO "{admin}"'))
                 conn.execute(text(f'DROP OWNED BY "{name}" CASCADE'))
                 conn.execute(text(f'DROP ROLE "{name}"'))
@@ -205,14 +232,18 @@ def groups(engine):
     suffix = secrets.token_hex(5)
     names = {r: f"ra_{r}_{suffix}" for r in ("owner", "importer", "reader", "api")}
     try:
-        _provision(engine, (names["owner"], names["importer"], names["reader"], names["api"]))
+        _provision(
+            engine, (names["owner"], names["importer"], names["reader"], names["api"])
+        )
         yield names
     finally:
         _drop_roles(engine, list(names.values()))
 
 
 @contextmanager
-def login(engine, groups, *, options="", members=("api",), database=None, connect=False):
+def login(
+    engine, groups, *, options="", members=("api",), database=None, connect=False
+):
     """A login role in the given groups; yields (pinned engine, role name, password).
 
     `connect` grants CONNECT directly: provisioning gives it only to the group
@@ -278,7 +309,9 @@ def publish_run(engine, f, **kwargs):
 def row(engine, publication_id):
     with engine.connect() as conn:
         return conn.execute(
-            select(models.publications).where(models.publications.c.id == publication_id)
+            select(models.publications).where(
+                models.publications.c.id == publication_id
+            )
         ).one()
 
 
@@ -301,7 +334,9 @@ def records(output):
 
 
 def unavailable(output):
-    return sum("market_cap_unavailable" in r.get("warnings", []) for r in records(output))
+    return sum(
+        "market_cap_unavailable" in r.get("warnings", []) for r in records(output)
+    )
 
 
 def canonical(body):
@@ -328,7 +363,9 @@ def test_no_current_publication_is_404(api):
 
 
 @pytest.mark.db
-def test_watchlist_envelope_is_the_current_publication_verbatim(engine, fixture_path, api):
+def test_watchlist_envelope_is_the_current_publication_verbatim(
+    engine, fixture_path, api
+):
     from src.pipeline.publication import replay
     from test_no_price_v1 import without_market_cap
 
@@ -371,7 +408,9 @@ def test_etag_and_conditional_requests(engine, fixture_path, api):
 
 
 @pytest.mark.db
-def test_degraded_publication_lists_stale_sources_from_its_event(engine, fixture_path, api):
+def test_degraded_publication_lists_stale_sources_from_its_event(
+    engine, fixture_path, api
+):
     f = feed(fixture_path)
     publish_run(engine, f)
     f.fail = {"insider_trades", "short_interest"}
@@ -388,13 +427,20 @@ def test_degraded_publication_lists_stale_sources_from_its_event(engine, fixture
         }
         for source in sorted(checks["reused"])
     ]
-    assert [s["source"] for s in meta["stale_sources"]] == ["insider_trades", "short_interest"]
-    assert meta["congress_history_gaps"] == checks.get("congress_gaps", {}).get("count", 0)
+    assert [s["source"] for s in meta["stale_sources"]] == [
+        "insider_trades",
+        "short_interest",
+    ]
+    assert meta["congress_history_gaps"] == checks.get("congress_gaps", {}).get(
+        "count", 0
+    )
     assert meta["market_caps_unavailable"] == unavailable(row(engine, pub).output)
 
 
 @pytest.mark.db
-def test_event_keys_outside_the_whitelist_never_reach_the_response(engine, fixture_path, api):
+def test_event_keys_outside_the_whitelist_never_reach_the_response(
+    engine, fixture_path, api
+):
     f = feed(fixture_path)
     publish_run(engine, f)
     f.fail = {"insider_trades"}
@@ -403,7 +449,7 @@ def test_event_keys_outside_the_whitelist_never_reach_the_response(engine, fixtu
         conn.execute(
             text(
                 "UPDATE perennial.publication_events SET checks = jsonb_set(jsonb_set("
-                " checks || '{\"synthetic_extra\": \"leak-marker-1\"}',"
+                ' checks || \'{"synthetic_extra": "leak-marker-1"}\','
                 " '{reused,insider_trades,synthetic_note}', '\"leak-marker-2\"'),"
                 " '{policy,synthetic}', '\"leak-marker-3\"')"
                 " WHERE publication_id = :p AND kind IN ('degraded', 'quality_passed')"
@@ -443,7 +489,9 @@ def test_missing_caps_on_a_normal_collection_are_counted_without_degrading(
 
 
 @pytest.mark.db
-def test_body_is_byte_stable_while_the_publication_is_current(engine, fixture_path, api):
+def test_body_is_byte_stable_while_the_publication_is_current(
+    engine, fixture_path, api
+):
     from src.pipeline.publication import rollback
 
     f = feed(fixture_path)
@@ -459,7 +507,9 @@ def test_body_is_byte_stable_while_the_publication_is_current(engine, fixture_pa
         publish_run(engine, f, market_cap_collector=broken_caps)
     assert api.get("/v1/watchlist").content == first  # the pointer did not move
 
-    rollback(engine, older, actor="synthetic-operator", reason="synthetic rollback check")
+    rollback(
+        engine, older, actor="synthetic-operator", reason="synthetic rollback check"
+    )
     assert api.get("/v1/watchlist").json()["publication"]["id"] == older
     rollback(engine, pub, actor="synthetic-operator", reason="synthetic rollback check")
     assert api.get("/v1/watchlist").content == first
@@ -472,7 +522,9 @@ def test_rollback_serves_the_target_publication(engine, fixture_path, api):
     f = feed(fixture_path)
     older = publish_run(engine, f)
     publish_run(engine, f)
-    rollback(engine, older, actor="synthetic-operator", reason="synthetic rollback check")
+    rollback(
+        engine, older, actor="synthetic-operator", reason="synthetic rollback check"
+    )
     response = api.get("/v1/watchlist")
     assert response.json()["publication"]["id"] == older
     assert response.headers["etag"] == f'"v1-{older}"'
@@ -507,7 +559,9 @@ def seed_security(engine, symbol, *aliases, active=True, profile=None, **fields)
             ).scalar_one()
         sid = conn.execute(
             insert(models.securities)
-            .values(symbol=symbol, is_active=active, company_profile_id=profile_id, **fields)
+            .values(
+                symbol=symbol, is_active=active, company_profile_id=profile_id, **fields
+            )
             .returning(models.securities.c.id)
         ).scalar_one()
         for value in (symbol, *aliases):
@@ -558,7 +612,9 @@ def test_security_lookup_resolves_aliases_and_returns_the_reviewed_fields(engine
             "industry": "Insurance - Diversified",
             "summary": None,  # S1-12: no stored summary
         }
-    assert "Synthetic Holdings Inc" not in api.get("/v1/securities/BRK-B").text  # legal_name
+    assert (
+        "Synthetic Holdings Inc" not in api.get("/v1/securities/BRK-B").text
+    )  # legal_name
 
 
 @pytest.mark.db
@@ -571,11 +627,15 @@ def test_unknown_inactive_and_invalid_symbols(engine, api):
     assert_error(api.get("/v1/securities/ZZNONE"), 404, "unknown_security")
     for bad in ("BRK%20B", "A" * 21, "BR$K", "BRK.B%3BDROP", "-BRK", "BRK%2BB"):
         response = api.get(f"/v1/securities/{bad}")
-        assert_error(response, 422, "invalid_request", "BRK B", "A" * 21, "BR$K", "DROP")
+        assert_error(
+            response, 422, "invalid_request", "BRK B", "A" * 21, "BR$K", "DROP"
+        )
 
 
 @pytest.mark.db
-def test_security_entry_is_its_record_in_the_current_publication(engine, fixture_path, api):
+def test_security_entry_is_its_record_in_the_current_publication(
+    engine, fixture_path, api
+):
     from decimal import Decimal
 
     from test_degraded_publishing import market_caps
@@ -592,12 +652,18 @@ def test_security_entry_is_its_record_in_the_current_publication(engine, fixture
     pub = publish_run(engine, feed(fixture_path), market_cap_collector=spread)
     output = row(engine, pub).output
     envelope = api.get("/v1/watchlist").json()["publication"]
-    buckets = {b for b in ("popular_stable", "affordable_growing", "unresolved") if output.get(b)}
+    buckets = {
+        b
+        for b in ("popular_stable", "affordable_growing", "unresolved")
+        if output.get(b)
+    }
     assert len(buckets) > 1  # entries are found in every bucket, not just the first
     for record in records(output):
         body = api.get(f"/v1/securities/{record['ticker']}").json()
         entry = without_market_cap(record)  # decision 112 A1
-        assert body["current"] == {"publication": envelope, "entry": entry}, record["ticker"]
+        assert body["current"] == {"publication": envelope, "entry": entry}, record[
+            "ticker"
+        ]
     seed_security(engine, "ZZOUT")
     outside = api.get("/v1/securities/ZZOUT").json()["current"]
     assert outside == {"publication": envelope, "entry": None}
@@ -669,7 +735,9 @@ def test_api_role_reads_exactly_the_allowed_tables_and_columns(engine, groups):
         for table in FULL_TABLES:
             conn.execute(text(f"SELECT * FROM perennial.{table} LIMIT 0"))
         for table, cols in COLUMNS.items():
-            conn.execute(text(f"SELECT {', '.join(cols)} FROM perennial.{table} LIMIT 0"))
+            conn.execute(
+                text(f"SELECT {', '.join(cols)} FROM perennial.{table} LIMIT 0")
+            )
         for statement in (
             "SELECT actor FROM perennial.publication_events",
             "SELECT reason FROM perennial.publication_events",
@@ -690,15 +758,22 @@ def test_api_role_is_refused_everything_else(engine, groups):
     refused = sorted(set(TABLES) - set(FULL_TABLES) - set(COLUMNS))
     assert refused  # computed: a new migration's table is covered automatically
     with engine.connect() as conn:
-        perennial_tables = conn.execute(
-            text("SELECT tablename FROM pg_tables WHERE schemaname = 'perennial'")
-        ).scalars().all()
+        perennial_tables = (
+            conn.execute(
+                text("SELECT tablename FROM pg_tables WHERE schemaname = 'perennial'")
+            )
+            .scalars()
+            .all()
+        )
     with as_role(engine, api_role) as conn:
         for table in refused:
             _denied(conn, f"SELECT 1 FROM perennial.{table} LIMIT 1")
         _denied(conn, "SELECT 1 FROM public.alembic_version")
         _denied(conn, "DELETE FROM perennial.publications")
-        _denied(conn, "UPDATE perennial.current_publication SET publication_id = publication_id")
+        _denied(
+            conn,
+            "UPDATE perennial.current_publication SET publication_id = publication_id",
+        )
         _denied(conn, "CREATE TABLE perennial.ra_never (id int)")
     with engine.connect() as conn:
         for table in perennial_tables:
@@ -708,10 +783,12 @@ def test_api_role_is_refused_everything_else(engine, groups):
                     {"r": api_role, "t": f"perennial.{table}", "p": privilege},
                 ).scalar(), (table, privilege)
         assert conn.execute(
-            text("SELECT has_schema_privilege(:r, 'perennial', 'USAGE')"), {"r": api_role}
+            text("SELECT has_schema_privilege(:r, 'perennial', 'USAGE')"),
+            {"r": api_role},
         ).scalar()
         assert not conn.execute(
-            text("SELECT has_schema_privilege(:r, 'perennial', 'CREATE')"), {"r": api_role}
+            text("SELECT has_schema_privilege(:r, 'perennial', 'CREATE')"),
+            {"r": api_role},
         ).scalar()
 
 
@@ -727,21 +804,27 @@ def test_api_role_shape_and_idempotent_provisioning(engine, groups):
             {"r": api_role},
         ).one()
         assert not any(attrs)
-        assert conn.execute(
-            text(
-                "SELECT count(*) FROM pg_auth_members m JOIN pg_roles r ON r.oid = m.member"
-                " WHERE r.rolname = :r"
-            ),
-            {"r": api_role},
-        ).scalar() == 0
-        assert conn.execute(
-            text(
-                "SELECT (SELECT count(*) FROM pg_class WHERE relowner = r.oid)"
-                " + (SELECT count(*) FROM pg_namespace WHERE nspowner = r.oid)"
-                " FROM pg_roles r WHERE r.rolname = :r"
-            ),
-            {"r": api_role},
-        ).scalar() == 0
+        assert (
+            conn.execute(
+                text(
+                    "SELECT count(*) FROM pg_auth_members m JOIN pg_roles r ON r.oid = m.member"
+                    " WHERE r.rolname = :r"
+                ),
+                {"r": api_role},
+            ).scalar()
+            == 0
+        )
+        assert (
+            conn.execute(
+                text(
+                    "SELECT (SELECT count(*) FROM pg_class WHERE relowner = r.oid)"
+                    " + (SELECT count(*) FROM pg_namespace WHERE nspowner = r.oid)"
+                    " FROM pg_roles r WHERE r.rolname = :r"
+                ),
+                {"r": api_role},
+            ).scalar()
+            == 0
+        )
     before = _readable(engine, api_role)
     _provision(engine, tuple(groups[r] for r in ("owner", "importer", "reader", "api")))
     assert _readable(engine, api_role) == before == _expected_readable(engine)
@@ -756,7 +839,9 @@ def test_tables_created_after_provisioning_are_not_readable(engine, groups):
         with engine.connect() as conn:
             for privilege in ("SELECT", *WRITES):
                 assert not conn.execute(
-                    text("SELECT has_table_privilege(:r, 'perennial.ra_future_table', :p)"),
+                    text(
+                        "SELECT has_table_privilege(:r, 'perennial.ra_future_table', :p)"
+                    ),
                     {"r": groups["api"], "p": privilege},
                 ).scalar()
     finally:
@@ -780,7 +865,9 @@ def test_provisioning_refuses_when_a_supabase_api_role_can_reach_perennial(
     from provision_roles import provision
 
     suffix = secrets.token_hex(5)
-    supabase = tuple(f"ra_{r}_{suffix}" for r in ("anon", "authenticated", "service_role"))
+    supabase = tuple(
+        f"ra_{r}_{suffix}" for r in ("anon", "authenticated", "service_role")
+    )
     roles = tuple(groups[r] for r in ("owner", "importer", "reader", "api"))
     try:
         with engine.begin() as conn:
@@ -788,19 +875,31 @@ def test_provisioning_refuses_when_a_supabase_api_role_can_reach_perennial(
                 conn.execute(text(f'CREATE ROLE "{name}" NOLOGIN'))
         with engine.begin() as conn:
             # The fresh roles hold nothing yet, so provisioning with them passes.
-            provision(conn.connection.driver_connection, roles, phase="grants",
-                      supabase_roles=supabase)
+            provision(
+                conn.connection.driver_connection,
+                roles,
+                phase="grants",
+                supabase_roles=supabase,
+            )
         with engine.connect() as conn:
             conn.execute(text(grant.format(role=f'"{supabase[1]}"')))
             # A canary: provisioning would re-grant this if it changed anything.
-            conn.execute(text(f'REVOKE SELECT ON perennial.publications FROM "{roles[3]}"'))
+            conn.execute(
+                text(f'REVOKE SELECT ON perennial.publications FROM "{roles[3]}"')
+            )
             with pytest.raises(ValueError) as caught:
-                provision(conn.connection.driver_connection, roles, phase="grants",
-                          supabase_roles=supabase)
+                provision(
+                    conn.connection.driver_connection,
+                    roles,
+                    phase="grants",
+                    supabase_roles=supabase,
+                )
             for name in (*supabase, *roles):
                 assert name not in str(caught.value)
             assert not conn.execute(
-                text("SELECT has_table_privilege(:r, 'perennial.publications', 'SELECT')"),
+                text(
+                    "SELECT has_table_privilege(:r, 'perennial.publications', 'SELECT')"
+                ),
                 {"r": roles[3]},
             ).scalar()
             conn.rollback()
@@ -815,14 +914,23 @@ def _restored_alembic_version(conn, default_grantees=()):
     """Recreate public.alembic_version the way a --no-owner --no-acl restore does:
     created by the admin login, so the admin's default privileges for public apply
     (Supabase's: GRANT ALL ON TABLES TO anon, authenticated, service_role)."""
-    version = conn.execute(text("SELECT version_num FROM public.alembic_version")).scalar()
+    version = conn.execute(
+        text("SELECT version_num FROM public.alembic_version")
+    ).scalar()
     if default_grantees:
-        conn.execute(text(
-            "ALTER DEFAULT PRIVILEGES FOR ROLE CURRENT_USER IN SCHEMA public GRANT ALL ON TABLES TO "
-            + ", ".join(f'"{r}"' for r in default_grantees)))
+        conn.execute(
+            text(
+                "ALTER DEFAULT PRIVILEGES FOR ROLE CURRENT_USER IN SCHEMA public GRANT ALL ON TABLES TO "
+                + ", ".join(f'"{r}"' for r in default_grantees)
+            )
+        )
     conn.execute(text("DROP TABLE public.alembic_version"))
-    conn.execute(text("CREATE TABLE public.alembic_version (version_num varchar(32) NOT NULL,"
-                      " CONSTRAINT alembic_version_pkc PRIMARY KEY (version_num))"))
+    conn.execute(
+        text(
+            "CREATE TABLE public.alembic_version (version_num varchar(32) NOT NULL,"
+            " CONSTRAINT alembic_version_pkc PRIMARY KEY (version_num))"
+        )
+    )
     conn.execute(text("INSERT INTO public.alembic_version VALUES (:v)"), {"v": version})
     return version
 
@@ -831,19 +939,32 @@ def _alembic_holders(conn, names):
     """The given roles that hold any privilege on public.alembic_version, by the
     privilege functions and by its ACL entries directly."""
     by_function = [
-        name for name in names
-        if conn.execute(text("SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :r)"),
-                        {"r": name}).scalar()
-        and conn.execute(text(
-            "SELECT has_table_privilege(:r, 'public.alembic_version', :p)"
-            " OR has_any_column_privilege(:r, 'public.alembic_version', 'SELECT,INSERT,UPDATE,REFERENCES')"),
-            {"r": name, "p": ALEMBIC_PRIVILEGES}).scalar()
+        name
+        for name in names
+        if conn.execute(
+            text("SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :r)"),
+            {"r": name},
+        ).scalar()
+        and conn.execute(
+            text(
+                "SELECT has_table_privilege(:r, 'public.alembic_version', :p)"
+                " OR has_any_column_privilege(:r, 'public.alembic_version', 'SELECT,INSERT,UPDATE,REFERENCES')"
+            ),
+            {"r": name, "p": ALEMBIC_PRIVILEGES},
+        ).scalar()
     ]
-    by_acl = conn.execute(text(
-        "SELECT DISTINCT r.rolname FROM pg_class c, aclexplode(c.relacl) a"
-        " JOIN pg_roles r ON r.oid = a.grantee"
-        " WHERE c.oid = 'public.alembic_version'::regclass AND r.rolname = ANY(:n)"),
-        {"n": list(names)}).scalars().all()
+    by_acl = (
+        conn.execute(
+            text(
+                "SELECT DISTINCT r.rolname FROM pg_class c, aclexplode(c.relacl) a"
+                " JOIN pg_roles r ON r.oid = a.grantee"
+                " WHERE c.oid = 'public.alembic_version'::regclass AND r.rolname = ANY(:n)"
+            ),
+            {"n": list(names)},
+        )
+        .scalars()
+        .all()
+    )
     return sorted(set(by_function) | set(by_acl))
 
 
@@ -860,7 +981,9 @@ def test_grants_strip_supabase_default_privileges_from_a_restored_alembic_versio
     from provision_roles import provision
 
     suffix = secrets.token_hex(5)
-    supabase = tuple(f"ra_{r}_{suffix}" for r in ("anon", "authenticated", "service_role"))
+    supabase = tuple(
+        f"ra_{r}_{suffix}" for r in ("anon", "authenticated", "service_role")
+    )
     existing = supabase if present == "all_three" else supabase[:1]
     roles = tuple(groups[r] for r in ("owner", "importer", "reader", "api"))
     try:
@@ -868,14 +991,31 @@ def test_grants_strip_supabase_default_privileges_from_a_restored_alembic_versio
             for name in existing:
                 conn.execute(text(f'CREATE ROLE "{name}" NOLOGIN'))
             version = _restored_alembic_version(conn, existing)
-            assert _alembic_holders(conn, existing) == sorted(existing)  # the exposure is real
-            provision(conn.connection.driver_connection, roles, phase="grants",
-                      supabase_roles=supabase)
+            assert _alembic_holders(conn, existing) == sorted(
+                existing
+            )  # the exposure is real
+            provision(
+                conn.connection.driver_connection,
+                roles,
+                phase="grants",
+                supabase_roles=supabase,
+            )
             assert _alembic_holders(conn, supabase) == []
-            assert conn.execute(text(
-                "SELECT pg_get_userbyid(relowner) FROM pg_class"
-                " WHERE oid = 'public.alembic_version'::regclass")).scalar() == roles[0]
-            assert conn.execute(text("SELECT version_num FROM public.alembic_version")).scalar() == version
+            assert (
+                conn.execute(
+                    text(
+                        "SELECT pg_get_userbyid(relowner) FROM pg_class"
+                        " WHERE oid = 'public.alembic_version'::regclass"
+                    )
+                ).scalar()
+                == roles[0]
+            )
+            assert (
+                conn.execute(
+                    text("SELECT version_num FROM public.alembic_version")
+                ).scalar()
+                == version
+            )
             conn.rollback()
     finally:
         _drop_roles(engine, supabase)
@@ -891,22 +1031,43 @@ def test_grants_on_a_restored_alembic_version_succeed_without_supabase_roles(
     sys.path.insert(0, str(OPS))
     from provision_roles import SUPABASE_API_ROLES, provision
 
-    names = (SUPABASE_API_ROLES if supabase_roles == "default_names"
-             else tuple(f"ra_absent_{r}_{secrets.token_hex(5)}" for r in ("anon", "authenticated")))
+    names = (
+        SUPABASE_API_ROLES
+        if supabase_roles == "default_names"
+        else tuple(
+            f"ra_absent_{r}_{secrets.token_hex(5)}" for r in ("anon", "authenticated")
+        )
+    )
     roles = tuple(groups[r] for r in ("owner", "importer", "reader", "api"))
     with engine.connect() as conn:
-        assert not conn.execute(text("SELECT count(*) FROM pg_roles WHERE rolname = ANY(:n)"),
-                                {"n": list(names)}).scalar(), "a stand-in name exists here"
+        assert not conn.execute(
+            text("SELECT count(*) FROM pg_roles WHERE rolname = ANY(:n)"),
+            {"n": list(names)},
+        ).scalar(), "a stand-in name exists here"
         _restored_alembic_version(conn)
         conn.execute(text("GRANT SELECT ON public.alembic_version TO PUBLIC"))
-        provision(conn.connection.driver_connection, roles, phase="grants", supabase_roles=names)
-        assert conn.execute(text(
-            "SELECT pg_get_userbyid(relowner) FROM pg_class"
-            " WHERE oid = 'public.alembic_version'::regclass")).scalar() == roles[0]
+        provision(
+            conn.connection.driver_connection,
+            roles,
+            phase="grants",
+            supabase_roles=names,
+        )
+        assert (
+            conn.execute(
+                text(
+                    "SELECT pg_get_userbyid(relowner) FROM pg_class"
+                    " WHERE oid = 'public.alembic_version'::regclass"
+                )
+            ).scalar()
+            == roles[0]
+        )
         assert _alembic_holders(conn, roles[1:]) == []
-        assert not conn.execute(text(
-            "SELECT EXISTS (SELECT 1 FROM pg_class c, aclexplode(c.relacl) a"
-            " WHERE c.oid = 'public.alembic_version'::regclass AND a.grantee = 0)")).scalar()
+        assert not conn.execute(
+            text(
+                "SELECT EXISTS (SELECT 1 FROM pg_class c, aclexplode(c.relacl) a"
+                " WHERE c.oid = 'public.alembic_version'::regclass AND a.grantee = 0)"
+            )
+        ).scalar()
         conn.rollback()
 
 
@@ -922,7 +1083,13 @@ def _refusal(engine, groups, caplog, api_engine, secrets_to_hide):
         with TestClient(create_app(api_engine, api_role=groups["api"])) as c:
             c.get("/v1/watchlist")
     shown = f"{type(caught.value).__name__}: {caught.value}\n{caplog.text}"
-    for hidden in (*secrets_to_hide, groups["api"], "postgresql", "SELECT ", "pg_roles"):
+    for hidden in (
+        *secrets_to_hide,
+        groups["api"],
+        "postgresql",
+        "SELECT ",
+        "pg_roles",
+    ):
         assert hidden not in shown, "startup refusal leaked a name, URL or SQL"
     return type(caught.value), str(caught.value)
 
@@ -956,12 +1123,16 @@ def scratch_database(engine):
 REFUSING = {
     "superuser": dict(options="SUPERUSER"),
     "bypassrls": dict(options="BYPASSRLS"),
-    "noinherit_owner": dict(options="NOINHERIT", members=("api", "owner"), connect=True),
+    "noinherit_owner": dict(
+        options="NOINHERIT", members=("api", "owner"), connect=True
+    ),
     "noinherit_write_all": dict(
         options="NOINHERIT", members=("api",), extra="pg_write_all_data", connect=True
     ),
     "api_and_reader": dict(members=("api", "reader")),
-    "owns_a_schema": dict(owns=True),  # outside perennial, so no write privilege hides it
+    "owns_a_schema": dict(
+        owns=True
+    ),  # outside perennial, so no write privilege hides it
     "empty_database": dict(empty=True),
 }
 
@@ -989,14 +1160,19 @@ def test_every_unsafe_login_is_refused_with_the_same_fixed_error(
                     conn.execute(text(f'CREATE SCHEMA {owned} AUTHORIZATION "{name}"'))
             try:
                 outcomes[case] = _refusal(
-                    engine, groups, caplog, api_engine,
+                    engine,
+                    groups,
+                    caplog,
+                    api_engine,
                     (name, password, scratch_database, engine.url.database),
                 )
             finally:
                 if owned:
                     with engine.begin() as conn:
                         conn.execute(text(f"DROP SCHEMA IF EXISTS {owned} CASCADE"))
-    assert len(set(outcomes.values())) == 1, outcomes  # one fixed error for every clause
+    assert len(set(outcomes.values())) == 1, (
+        outcomes
+    )  # one fixed error for every clause
 
 
 @pytest.mark.db
@@ -1019,9 +1195,7 @@ def test_request_transactions_are_read_only_per_transaction(engine):
             with read_transaction(writer) as conn:
                 pid = conn.execute(text("SELECT pg_backend_pid()")).scalar()
                 conn.execute(
-                    text(
-                        "INSERT INTO perennial.securities (symbol) VALUES ('ZZWRITE')"
-                    )
+                    text("INSERT INTO perennial.securities (symbol) VALUES ('ZZWRITE')")
                 )
         assert caught.value.orig.sqlstate == "25006"
         with read_transaction(writer) as conn:
@@ -1031,13 +1205,18 @@ def test_request_transactions_are_read_only_per_transaction(engine):
         with writer.begin() as conn:
             assert conn.execute(text("SELECT pg_backend_pid()")).scalar() == pid
             assert conn.execute(text("SHOW transaction_read_only")).scalar() == "off"
-            assert conn.execute(text("SHOW default_transaction_read_only")).scalar() == "off"
+            assert (
+                conn.execute(text("SHOW default_transaction_read_only")).scalar()
+                == "off"
+            )
     finally:
         writer.dispose()
 
 
 @pytest.mark.db
-def test_every_v1_route_uses_the_helper_exactly_once(engine, fixture_path, groups, monkeypatch):
+def test_every_v1_route_uses_the_helper_exactly_once(
+    engine, fixture_path, groups, monkeypatch
+):
     from fastapi.testclient import TestClient
     from src.api import read
 
@@ -1071,7 +1250,7 @@ def test_every_v1_route_uses_the_helper_exactly_once(engine, fixture_path, group
                 "/v1/market-status",
                 "/v1/securities",
                 "/v1/securities/{symbol}",
-                "/v1/securities/{symbol}/fair-value",  # fair-value-v1
+                "/v1/securities/{symbol}/fair-value",  # fair value (decision 123)
                 "/v1/securities/{symbol}/financials",  # S2-04
                 "/v1/securities/{symbol}/price",  # S3-01
                 "/v1/securities/{symbol}/score",  # Sprint 2 (S2-01..03)
@@ -1101,7 +1280,10 @@ def test_logs_are_json_without_urls_or_query_strings(engine, groups, capfd):
     from src.utils.logger import configure_logging
 
     configure_logging()
-    with login(engine, groups) as (api_engine, name, password), client(api_engine, groups) as c:
+    with (
+        login(engine, groups) as (api_engine, name, password),
+        client(api_engine, groups) as c,
+    ):
         capfd.readouterr()
         c.get("/v1/watchlist?api_key=synthetic-query-secret")
         c.get("/v1/securities/ZZNONE?token=synthetic-query-secret")
@@ -1143,7 +1325,9 @@ def _router_app():
     from src.api.read import router
 
     app = FastAPI()
-    app.include_router(router)  # the router carries /v1, as #22's app.py will include it
+    app.include_router(
+        router
+    )  # the router carries /v1, as #22's app.py will include it
     return app
 
 
@@ -1172,7 +1356,7 @@ def test_v1_routes_are_exactly_the_r1_reads_and_market_status():
         "/v1/securities/{symbol}/sentiment/articles": ["GET"],  # S3-02 AC3
         "/v1/securities/{symbol}/price": ["GET"],  # S3-01
         "/v1/insights/events": ["GET"],  # S4-01
-        "/v1/securities/{symbol}/fair-value": ["GET"],  # fair-value-v1
+        "/v1/securities/{symbol}/fair-value": ["GET"],  # fair value (decision 123)
     }
     assert callable(create_app)
 
@@ -1185,7 +1369,9 @@ def test_openapi_v1_snapshot():
     if os.environ.get("UPDATE_API_SNAPSHOT") == "1":
         SNAPSHOT.parent.mkdir(parents=True, exist_ok=True)
         SNAPSHOT.write_text(json.dumps(current, indent=2, sort_keys=True) + "\n")
-    assert SNAPSHOT.exists(), "no v1 OpenAPI snapshot; generate it with UPDATE_API_SNAPSHOT=1"
+    assert SNAPSHOT.exists(), (
+        "no v1 OpenAPI snapshot; generate it with UPDATE_API_SNAPSHOT=1"
+    )
     assert current == json.loads(SNAPSHOT.read_text())
 
 
@@ -1211,8 +1397,11 @@ def test_api_document_describes_the_v1_schemas():
 
 @pytest.mark.db
 def test_unknown_routes_and_methods_keep_the_error_shape(api):
-    for response in (api.get("/v1/nothing-here"), api.post("/v1/watchlist"),
-                     api.delete("/v1/securities/ZZAA")):
+    for response in (
+        api.get("/v1/nothing-here"),
+        api.post("/v1/watchlist"),
+        api.delete("/v1/securities/ZZAA"),
+    ):
         assert response.status_code in (404, 405)
         body = response.json()
         assert set(body) == {"detail", "code"} and isinstance(body["code"], str)
@@ -1221,7 +1410,9 @@ def test_unknown_routes_and_methods_keep_the_error_shape(api):
 @pytest.mark.db
 def test_hostile_symbols_are_422_not_500_and_never_echoed(engine, api):
     for bad in ("%00", "ZZ%00AA", "A" * 1000, "%E2%80%8BZZAA", "ZZ%0AAA"):
-        assert_error(api.get(f"/v1/securities/{bad}"), 422, "invalid_request", "A" * 1000)
+        assert_error(
+            api.get(f"/v1/securities/{bad}"), 422, "invalid_request", "A" * 1000
+        )
     response = api.get("/v1/securities/ZZNOSUCH")
     assert_error(response, 404, "unknown_security", "ZZNOSUCH")
 
@@ -1237,8 +1428,11 @@ def test_security_lookup_without_a_current_publication(engine, api):
 def test_provider_prefixed_aliases_never_match_a_plain_symbol(engine, api):
     sid = seed_security(engine, "ZZCANON")
     with engine.begin() as conn:
-        conn.execute(insert(models.security_identifiers).values(
-            scheme="ticker", value="FINNHUB:ZZPROV", security_id=sid))
+        conn.execute(
+            insert(models.security_identifiers).values(
+                scheme="ticker", value="FINNHUB:ZZPROV", security_id=sid
+            )
+        )
     assert_error(api.get("/v1/securities/ZZPROV"), 404, "unknown_security")
 
 
@@ -1247,10 +1441,19 @@ def test_a_degraded_event_without_reused_sources(engine, fixture_path, api):
     """Degraded by Congress gaps alone: degraded, no stale sources, the gap count."""
     pub = publish_run(engine, feed(fixture_path))
     with engine.begin() as conn:
-        conn.execute(insert(models.publication_events).values(
-            publication_id=pub, kind="degraded", created_at=datetime.now().astimezone(),
-            checks={"reused": {}, "cohort": [], "all_sources_reused": False,
-                    "congress_gaps": {"count": 2}}))
+        conn.execute(
+            insert(models.publication_events).values(
+                publication_id=pub,
+                kind="degraded",
+                created_at=datetime.now().astimezone(),
+                checks={
+                    "reused": {},
+                    "cohort": [],
+                    "all_sources_reused": False,
+                    "congress_gaps": {"count": 2},
+                },
+            )
+        )
     meta = api.get("/v1/watchlist").json()["publication"]
     assert meta["degraded"] is True and meta["stale_sources"] == []
     assert meta["congress_history_gaps"] == 2
@@ -1262,11 +1465,15 @@ def test_an_overridden_publication_serves_its_envelope_and_demo_marker(
 ):
     pub = publish_run(engine, feed(fixture_path))
     with engine.begin() as conn:
-        conn.execute(text(
-            "UPDATE perennial.publication_events SET kind = 'quality_override',"
-            " actor = 'synthetic-operator', reason = 'synthetic override',"
-            " checks = checks || '{\"demo\": true}' WHERE publication_id = :p"
-            " AND kind = 'quality_passed'"), {"p": pub})
+        conn.execute(
+            text(
+                "UPDATE perennial.publication_events SET kind = 'quality_override',"
+                " actor = 'synthetic-operator', reason = 'synthetic override',"
+                " checks = checks || '{\"demo\": true}' WHERE publication_id = :p"
+                " AND kind = 'quality_passed'"
+            ),
+            {"p": pub},
+        )
     response = api.get("/v1/watchlist")
     assert response.status_code == 200
     assert response.json()["publication"]["demo"] is True
@@ -1290,8 +1497,8 @@ REFUSING_MORE = {
     "createdb": dict(options="CREATEDB"),
     "replication": dict(options="REPLICATION"),
     "indirect_member": dict(via_intermediate=True),
-    "create_on_database": dict(grant="GRANT CREATE ON DATABASE \"{db}\" TO \"{name}\""),
-    "create_on_schema": dict(grant="GRANT CREATE ON SCHEMA perennial TO \"{name}\""),
+    "create_on_database": dict(grant='GRANT CREATE ON DATABASE "{db}" TO "{name}"'),
+    "create_on_schema": dict(grant='GRANT CREATE ON SCHEMA perennial TO "{name}"'),
 }
 
 
@@ -1304,18 +1511,27 @@ def test_more_unsafe_logins_are_refused_the_same_way(engine, groups, caplog, cas
     members = ("api",)
     if spec.get("via_intermediate"):
         with engine.begin() as conn:
-            conn.execute(text(f'CREATE ROLE "{intermediate}" NOLOGIN IN ROLE "{groups["api"]}"'))
+            conn.execute(
+                text(f'CREATE ROLE "{intermediate}" NOLOGIN IN ROLE "{groups["api"]}"')
+            )
         groups = {**groups, "mid": intermediate}
         members = ("mid",)
     try:
-        with login(engine, groups, options=spec.get("options", ""), members=members) as (
-            api_engine, name, password
-        ):
+        with login(
+            engine, groups, options=spec.get("options", ""), members=members
+        ) as (api_engine, name, password):
             if "grant" in spec:
                 with engine.begin() as conn:
-                    conn.execute(text(spec["grant"].format(db=engine.url.database, name=name)))
-            outcome = _refusal(engine, groups, caplog, api_engine,
-                               (name, password, engine.url.database, intermediate))
+                    conn.execute(
+                        text(spec["grant"].format(db=engine.url.database, name=name))
+                    )
+            outcome = _refusal(
+                engine,
+                groups,
+                caplog,
+                api_engine,
+                (name, password, engine.url.database, intermediate),
+            )
             with login(engine, groups, options="SUPERUSER") as (super_engine, n2, p2):
                 reference = _refusal(engine, groups, caplog, super_engine, (n2, p2))
             assert outcome == reference  # the same fixed error as every other clause
@@ -1339,10 +1555,15 @@ def test_bodies_do_not_depend_on_the_session_time_zone(engine, fixture_path, gro
                 watchlist = c.get("/v1/watchlist")
                 security = c.get("/v1/securities/ZZAA")
         bodies[zone] = (watchlist.headers["etag"], watchlist.content, security.content)
-    assert len(set(bodies.values())) == 1, "a session time zone changed the served bytes"
+    assert len(set(bodies.values())) == 1, (
+        "a session time zone changed the served bytes"
+    )
     meta = json.loads(bodies["UTC"][1])["publication"]
     assert meta["id"] == pub
-    assert meta["created_at"] == row(engine, pub).created_at.astimezone(timezone.utc).isoformat()
+    assert (
+        meta["created_at"]
+        == row(engine, pub).created_at.astimezone(timezone.utc).isoformat()
+    )
     assert meta["created_at"].endswith("+00:00")
     assert meta["stale_sources"] and all(
         s["collected_at"].endswith("+00:00") for s in meta["stale_sources"]

@@ -97,13 +97,22 @@ CONCEPTS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
         ("AdjustedWeightedAverageShares",),
     ),
     "noninterest_expense": (("NoninterestExpense",), ()),
-    # fair-value-v1: free cash flow (operating cash flow - capex) and cash on hand.
+    # fair value (src/services/fair_value): free cash flow, net cash and the bank model.
+    # Capex goes by several names; the first reported in a year wins.
     "capex": (
         (
             "PaymentsToAcquirePropertyPlantAndEquipment",
             "PaymentsToAcquireProductiveAssets",
+            "PaymentsToAcquireOtherPropertyPlantAndEquipment",
+            "PaymentsToAcquireOtherProductiveAssets",
+            "PaymentsForCapitalImprovements",
         ),
         ("PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities",),
+    ),
+    "capitalized_software": (("PaymentsToDevelopSoftware",), ()),
+    "stock_based_compensation": (
+        ("ShareBasedCompensation", "AllocatedShareBasedCompensationExpense"),
+        (),
     ),
     "cash": (
         (
@@ -112,7 +121,26 @@ CONCEPTS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
         ),
         ("CashAndCashEquivalents",),
     ),
+    "short_term_investments": (
+        (
+            "ShortTermInvestments",
+            "MarketableSecuritiesCurrent",
+            "AvailableForSaleSecuritiesDebtSecuritiesCurrent",
+        ),
+        (),
+    ),
+    # DebtCurrent already includes the current part of long-term debt.
+    "debt_current": (("DebtCurrent",), ()),
+    "long_term_debt_current": (("LongTermDebtCurrent",), ()),
+    "short_term_borrowings": (("ShortTermBorrowings", "CommercialPaper"), ()),
+    "preferred_equity": (("PreferredStockValue",), ()),
+    "net_income_common": (("NetIncomeLossAvailableToCommonStockholdersBasic",), ()),
+    # The cover page's count: its date is the cover date, after the fiscal year
+    # end. Read from the dei taxonomy (DEI_CONCEPTS).
+    "shares_outstanding": ((), ()),
 }
+DEI_CONCEPTS = {"shares_outstanding": ("EntityCommonStockSharesOutstanding",)}
+SHARE_ITEMS = frozenset({"diluted_shares", "shares_outstanding"})
 # Duration items cover one fiscal year; the rest are balances at year end.
 FLOW_ITEMS = frozenset(
     {
@@ -127,6 +155,9 @@ FLOW_ITEMS = frozenset(
         "diluted_shares",
         "noninterest_expense",
         "capex",
+        "capitalized_software",
+        "stock_based_compensation",
+        "net_income_common",
     }
 )
 
@@ -247,12 +278,17 @@ def annual_values(
     for item, (gaap, ifrs) in CONCEPTS.items():
         merged: dict[date, AnnualValue] = {}
         unit_used: str | None = None
-        for taxonomy, names in (("us-gaap", gaap), ("ifrs-full", ifrs)):
+        sources = (
+            ("us-gaap", gaap),
+            ("ifrs-full", ifrs),
+            ("dei", DEI_CONCEPTS.get(item, ())),
+        )
+        for taxonomy, names in sources:
             for name in names:
                 units = facts.get(taxonomy, {}).get(name, {}).get("units", {})
                 if not isinstance(units, dict) or not units:
                     continue
-                if item == "diluted_shares":
+                if item in SHARE_ITEMS:
                     unit = "shares"
                 else:
                     unit = unit_used or ("USD" if "USD" in units else next(iter(units)))

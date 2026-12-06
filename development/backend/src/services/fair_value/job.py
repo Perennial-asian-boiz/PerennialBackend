@@ -1,8 +1,8 @@
-"""fair-value-v1 through the ingestion contract. Run once with:
+"""The fair value model through the ingestion contract. Run once with:
 
     python -m src.pipeline.scheduler --once --job fair_values
 
-One derived run writing an immutable fair_values batch: the DCF (model.py)
+One derived run writing an immutable fair_values batch: the model (model.py)
 applied to the latest successful fundamentals batch, named in run_dependencies.
 One row per security in that batch, "unavailable" with a reason when the model
 can't value it. Unchanged inputs give identical content, so the importer reuses
@@ -31,14 +31,15 @@ FUNDAMENTALS, FAIR_VALUES = "fundamentals", "fair_values"
 
 def _lines_by_security(
     rows: list[dict[str, Any]],
-) -> dict[str, dict[str, dict[date, tuple[float, str, str]]]]:
-    """symbol -> line item -> fiscal year end -> (value, unit, form). Units and forms
-    are kept: the model values only USD 10-K filers."""
-    out: dict[str, dict[str, dict[date, tuple[float, str, str]]]] = {}
+) -> dict[str, dict[str, dict[date, tuple[float, str, str, str]]]]:
+    """symbol -> line item -> fiscal year end -> (value, unit, form, concept). Units
+    and forms are kept because the model values only USD 10-K filers; the concept
+    tells whether long-term debt already includes its current part."""
+    out: dict[str, dict[str, dict[date, tuple[float, str, str, str]]]] = {}
     for row in rows:
         out.setdefault(row["symbol"], {}).setdefault(row["line_item"], {})[
             row["fiscal_year_end"]
-        ] = (float(row["value"]), row["unit"], row["form"])
+        ] = (float(row["value"]), row["unit"], row["form"], row["concept"])
     return out
 
 

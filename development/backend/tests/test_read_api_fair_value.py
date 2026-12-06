@@ -1,4 +1,4 @@
-"""fair-value-v1: GET /v1/securities/{symbol}/fair-value. Synthetic rows only.
+"""Fair value: GET /v1/securities/{symbol}/fair-value. Synthetic rows only.
 
 Pinned:
 * The security's newest fair_values row is served as the perennial_api login,
@@ -31,21 +31,31 @@ OK_ROW = {
     "base": "160.25",
     "high": "230",
     "currency": "USD",
+    "revenue": "8000000",
+    "fcf_margin": "0.125",
     "free_cash_flow": "1000000",
+    "stock_based_compensation": "40000",
     "growth_rate": "0.12",
     "cash": "500",
-    "long_term_debt": None,
-    "diluted_shares": "10000",
-    "assumed_zero": ["long_term_debt"],
-    "model_version": "fair-value-v1",
+    "debt": None,
+    "shares": "10000",
+    "share_basis": "current",
+    "assumed_zero": ["debt"],
+    "model_version": "fair-value-v2",
 }
 INPUTS = {
+    "revenue": 8000000.0,
+    "fcf_margin": 0.125,
     "free_cash_flow": 1000000.0,
+    "stock_based_compensation": 40000.0,
     "growth_rate": 0.12,
     "cash": 500.0,
-    "long_term_debt": None,
-    "diluted_shares": 10000.0,
-    "assumed_zero": ["long_term_debt"],
+    "debt": None,
+    "book_value_per_share": None,
+    "return_on_equity": None,
+    "shares": 10000.0,
+    "share_basis": "current",
+    "assumed_zero": ["debt"],
 }
 
 
@@ -86,7 +96,7 @@ def test_the_range_inputs_and_assumptions_are_served(engine, api):  # noqa: F811
         "api_version": "v1",
         "symbol": "ZZFV",
         "status": "ok",
-        "model_version": "fair-value-v1",
+        "model_version": "fair-value-v2",
         "method": "dcf",
         "as_of": "2025-12-31",
         "currency": "USD",
@@ -134,6 +144,17 @@ def test_an_unavailable_row_gives_its_reason_and_no_range(engine, api):  # noqa:
     assert served["status"] == "unavailable" and served["reason"] == "negative_free_cash_flow"
     assert served["low"] is served["base"] is served["high"] is served["position"] is None
     assert served["inputs"]["free_cash_flow"] == -5.0
+
+
+@pytest.mark.db
+def test_a_bank_is_served_with_its_book_value_inputs(engine, api):  # noqa: F811
+    valued(engine, "ZZBK", method="book_value", revenue=None, fcf_margin=None, free_cash_flow=None,
+           stock_based_compensation=None, growth_rate=None, cash=None, assumed_zero=[],
+           book_value_per_share="130.3", return_on_equity="0.160191")
+    served = get(api, "ZZBK").json()
+    assert served["method"] == "book_value" and served["inputs"]["free_cash_flow"] is None
+    assert (served["inputs"]["book_value_per_share"], served["inputs"]["return_on_equity"]) == (
+        130.3, 0.160191)
 
 
 @pytest.mark.db
