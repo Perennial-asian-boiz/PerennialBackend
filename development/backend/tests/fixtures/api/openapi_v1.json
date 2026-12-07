@@ -1308,6 +1308,11 @@
           "description": "When the events were built, ISO 8601 UTC",
           "title": "As Of"
         },
+        "company_min_articles": {
+          "description": "A company is listed only with this many scored articles (3)",
+          "title": "Company Min Articles",
+          "type": "integer"
+        },
         "events": {
           "description": "Top first; empty means none qualified",
           "items": {
@@ -1373,6 +1378,7 @@
         "limit",
         "favourable_at",
         "unfavourable_at",
+        "company_min_articles",
         "events"
       ],
       "title": "InsightsEventsResponse",
