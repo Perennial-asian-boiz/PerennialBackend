@@ -25,10 +25,11 @@ S4-03 and S4-02: each event also lists the companies it names whose coverage in
 its own articles is unfavourable ("hurt") or favourable ("benefit"). The events
 job stores each company's average article_sentiment score over the event's
 articles (news_events.company_sentiment); a company is hurt at UNFAVOURABLE_AT
-or below and benefits at FAVOURABLE_AT or above. A company has one average per
-event, so it is never on both lists, and one in between is on neither. Nothing
-is added: a company the articles don't name, or with no scored article, is not
-listed. An event stored before the column existed says "not_calculated".
+or below and benefits at FAVOURABLE_AT or above, when at least
+COMPANY_MIN_ARTICLES of the event's articles are scored for it. A company has
+one average per event, so it is never on both lists, and one in between is on
+neither. Nothing is added: a company the articles don't name, or with fewer
+scored articles than that, is not listed. An event stored before the column existed says "not_calculated".
 """
 
 from collections.abc import Mapping
@@ -65,6 +66,10 @@ EVENT_COLUMNS = (
 # S4-02/S4-03: the average score at which coverage counts as favourable or not.
 FAVOURABLE_AT = 0.2
 UNFAVOURABLE_AT = -0.2
+# A company's average over one or two articles is one writer's wording, often a
+# market roundup's inside a larger story. Applied when serving, like the
+# thresholds, so changing it needs no rerun (decision 124).
+COMPANY_MIN_ARTICLES = 3
 EVENT_ARTICLE_COLUMNS = ("id", "news_event_id", "news_article_id", "position")
 BATCH_COLUMNS = ("id", "source", "record_count", "imported_at")
 ARTICLE_COLUMNS = ("id", "headline", "summary", "outlet", "url", "published_at")
@@ -142,6 +147,9 @@ class InsightsEventsResponse(BaseModel):
     unfavourable_at: float = Field(
         description="A company is hurt at this average score or below (-0.2)"
     )
+    company_min_articles: int = Field(
+        description="A company is listed only with this many scored articles (3)"
+    )
     events: list[NewsEvent] = Field(description="Top first; empty means none qualified")
 
 
@@ -169,7 +177,9 @@ def _companies(stored: Any, names: Mapping[str, str | None]) -> dict[str, Any]:
     hurt, benefit = [], []
     for item in stored:
         score = item.get("score") if isinstance(item, Mapping) else None
-        if not isinstance(score, (int, float)) or not item.get("articles"):
+        if not isinstance(score, (int, float)) or isinstance(score, bool):
+            continue
+        if int(item.get("articles") or 0) < COMPANY_MIN_ARTICLES:
             continue
         company = {
             "ticker": item["symbol"],
@@ -197,7 +207,8 @@ def _description(title_url: str, articles: list[dict[str, Any]]) -> str | None:
 
 def served(conn: Connection, at: datetime) -> tuple[dict[str, Any], str]:
     """(body without api_version, ETag). Stored batches never change, so the
-    batch id and its freshness at `at` are the ETag."""
+    batch id and its freshness at `at` are the ETag, with the minimum the lists
+    are served under, so a cached body doesn't outlive a change to it."""
     base: dict[str, Any] = {
         "reason": None,
         "as_of": None,
@@ -206,6 +217,7 @@ def served(conn: Connection, at: datetime) -> tuple[dict[str, Any], str]:
         "limit": LIMIT,
         "favourable_at": FAVOURABLE_AT,
         "unfavourable_at": UNFAVOURABLE_AT,
+        "company_min_articles": COMPANY_MIN_ARTICLES,
         "stale": False,
         "events": [],
     }
@@ -278,11 +290,14 @@ def served(conn: Connection, at: datetime) -> tuple[dict[str, Any], str]:
         }
         for r in rows
     ]
-    return {
-        **base,
-        "status": "ok",
-        "as_of": _iso(built_at),
-        "stale": stale,
-        "rule_version": rows[0].rule_version if rows else RULE_VERSION,
-        "events": events,
-    }, f'"v1-events-{batch.id}-{"stale" if stale else "fresh"}"'
+    return (
+        {
+            **base,
+            "status": "ok",
+            "as_of": _iso(built_at),
+            "stale": stale,
+            "rule_version": rows[0].rule_version if rows else RULE_VERSION,
+            "events": events,
+        },
+        f'"v1-events-{batch.id}-{"stale" if stale else "fresh"}-min{COMPANY_MIN_ARTICLES}"',
+    )

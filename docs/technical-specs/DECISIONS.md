@@ -41,12 +41,13 @@ The Insights page shows a short description under each event title and under eac
 
 ### Decision
 
-With S4-01's news events (decision 122), S4-02 and S4-03 no longer use GDELT themes and the sector map. For each company an event names, the events job stores the mean of the `article_sentiment` scores (FinBERT, per article and company) over the event's articles. The read API lists a company as **likely to be hurt** when that mean is -0.2 or below, and as **likely to benefit** at 0.2 or above.
+With S4-01's news events (decision 122), S4-02 and S4-03 no longer use GDELT themes and the sector map. For each company an event names, the events job stores the mean of the `article_sentiment` scores (FinBERT, per article and company) over the event's articles. The read API lists a company as **likely to be hurt** when that mean is -0.2 or below, and as **likely to benefit** at 0.2 or above, when at least 3 of the event's articles are scored for it.
 
 - **A story counts once per company.** Same-outlet copies of one story are averaged first.
 - **The newest score per article row is used**, so a new scorer version is picked up as it catches up.
 - **No scored article means no score**, never a zero. That company is on neither list.
-- **The means are stored; the thresholds are applied when serving.** Changing a threshold needs no rerun.
+- **The means are stored; the thresholds and the 3-article minimum are applied when serving.** Changing one needs no rerun.
+- **A company needs 3 scored articles** (added 2026-12-07). On the first staging batches, a company with 1 or 2 scored articles was usually one named in a market roundup inside a larger story: SanDisk was listed as hurt by the Tesla–SpaceX merger on 2 of its 50 articles. 3 is also the fewest articles an event can have.
 
 ### Why
 
