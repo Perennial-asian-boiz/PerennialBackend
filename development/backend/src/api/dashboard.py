@@ -53,6 +53,7 @@ class Display:
     name: str | None
     sector: str | None
     price: Mapping[str, Any] | None = None
+    confidence_score: float | None = None
 
 
 class DashboardCompanyResponse(BaseModel):
@@ -134,6 +135,7 @@ def company_from_record(
 
     ticker = _ticker(record)
     quote: Mapping[str, Any] = {}
+    confidence_score = _number(record.get("confidence_score"))
     if display is None:
         name = str(record.get("name") or ticker)
         sector = str(record.get("sector") or UNCLASSIFIED)
@@ -142,6 +144,7 @@ def company_from_record(
         name = (found.name if found else None) or ticker
         sector = dashboard_sector(found.sector if found else None)
         quote = (found.price if found else None) or {}
+        confidence_score = found.confidence_score if found else None
     signals = record.get("signals")
     if not isinstance(signals, Mapping):
         signals = {}
@@ -160,7 +163,7 @@ def company_from_record(
         sector=sector,
         price=_number(quote.get("close")),
         change_percent=_number(quote.get("change_percent")),
-        confidence_score=_number(record.get("confidence_score")),
+        confidence_score=confidence_score,
         sentiment="Watch" if has_warning else ("Positive" if has_signal else "Neutral"),
         reason=_reason(bucket, signals, warnings),
         public_float=_number(record.get("public_float")),

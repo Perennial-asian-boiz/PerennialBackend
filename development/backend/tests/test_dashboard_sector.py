@@ -328,7 +328,9 @@ def test_every_other_field_and_the_bucket_order_are_unchanged(
         assert [c["ticker"] for c in body[bucket]] == [r["ticker"] for r in records]
         for served, r in zip(body[bucket], records):
             expected = company_from_record(r, bucket).model_dump()
-            expected.update(name=f"Synthetic {r['ticker']}", sector="Energy")
+            expected.update(
+                name=f"Synthetic {r['ticker']}", sector="Energy", confidence_score=None
+            )
             assert served == expected, r["ticker"]
 
 

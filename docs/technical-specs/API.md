@@ -48,6 +48,8 @@ Buckets and order are `watchlist-v5`'s, with the public float in place of the ma
 
 The dashboard's `GET /api/watchlist` rows carry the same size as `public_float` and `public_float_as_of`, plus `size_caution`: true when the record has any `size_flags`. A row's "Watch" still comes from `warnings` alone. Before `watchlist-v6` the three are `null`, `null` and `false`.
 
+In publication mode, each dashboard row's `confidence_score` comes from the same `current_scores['production']` batch and validation as `GET /v1/securities/{symbol}/score`. Both buckets are enriched in one bulk query without changing publication membership or rank. Missing or unavailable current scores remain `null`; a score carried in an older publication is never a fallback. Fixture mode is unchanged.
+
 ### The `publication` object
 
 Every field comes from immutable data: the `publications` row, its quality event and its at most one `degraded` event. Fields are whitelisted, so a new key in an event never reaches the API without a v1 change.
