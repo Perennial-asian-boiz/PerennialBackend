@@ -16,8 +16,8 @@ Pinned:
   never served: without a licensed close, price and change_percent are null.
 - Through the route, in publication mode as the provisioned API login, with no
   daily_prices rows, every served company has "price": null, and no stored
-  price appears anywhere in the body. Every other field is unchanged
-  (test_dashboard_sector covers them).
+  price appears anywhere in the body. Confidence Scores come from the current
+  production scores batch, not the publication (test_dashboard_confidence).
 - Fixture mode (the labelled demo data, dashboard_fixture.py) serves null too,
   so the frontend sees the same contract in both modes. The coordinator asked
   whether the fixture should follow; this is the test-maker's recommendation,
@@ -96,9 +96,10 @@ def test_the_route_serves_a_null_price_for_every_company(
         assert "price" in company and company["price"] is None, ticker
     for number in ("225.5", "12.75", "987.25"):
         assert number not in response.text
-    # The record's change is a price figure too; other fields still come through.
+    # The record's change is a price figure too.
     assert served["ZZPC"]["change_percent"] is None
-    assert served["ZZPC"]["confidence_score"] == 61
+    # With no current scores batch, the publication's old 61 is not a fallback.
+    assert all(company["confidence_score"] is None for company in served.values())
 
 
 def test_the_fixture_serves_no_price_either():
