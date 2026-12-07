@@ -386,7 +386,7 @@ The route reads only `ticker_sentiment(id, batch_id, security_id, tallied_on)`, 
 
 ## `GET /v1/insights/events`
 
-This week's top company news events for the Insights page (S4-01). The nightly events job (`src/services/events/job.py`, rule `events-v1`) groups the last 7 days of Finnhub company news into events and stores them as one `news_events` batch, which names the `news_articles` batch it read in `run_dependencies`.
+This week's top company news events for the Insights page (S4-01). The daily events job (`src/services/events/job.py`, rule `events-v1`), the last step of the scheduled sentiment run, groups the last 7 days of Finnhub company news into events and stores them as one `news_events` batch, which names the `news_articles` batch it read in `run_dependencies`.
 
 - **Which events:** the newest `news_events` batch (only successful runs store one), its first 5 by rank. Events rank by distinct outlets (as Finnhub names them), then articles, then the newest article. An event needs at least 3 articles from 2 outlets; roundups tagged to more than 4 companies never count. There is no filler: fewer qualifying events means fewer in the list.
 - **Each event:** `title` is one of its articles' headlines, word for word, and `title_url` that article's link. `symbols` are the tickers its articles are stored for, `article_count` / `outlet_count` its counts, `first_published_at` / `last_published_at` its date range (at most 2 days apart), and `articles` its stories oldest first (`headline`, `outlet`, `url`, `published_at`, `summary`). `description` is the title article's `summary`, word for word, or `null` when it has none; each article's `summary` is its own, as Finnhub stores it (decision 125). Nothing is generated.

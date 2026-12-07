@@ -1,9 +1,10 @@
-"""S4-01 top company news events: the nightly derived run. Run once with:
+"""S4-01 top company news events: the daily derived run. Run once with:
 
     python -m src.pipeline.scheduler --once --job events
 
-It also runs every night as the last step of the sentiment job, right after
-news ingestion and the weighting, on the worker that has the scorer extra.
+It also runs every day as the last step of the sentiment job (scheduled at
+09:45 America/Los_Angeles), right after news ingestion and the weighting, on
+the worker that has the scorer extra.
 
 The run (source news_events, collection mode derived) reads the newest
 successful news_articles batch and names it in run_dependencies (AC 4). It
