@@ -219,9 +219,13 @@ def dashboard_watchlist(
         # Each one's latest licensed close, in one more statement (S3-01).
         today = market_status.now().astimezone(market_status.ET).date()
         closes = price.latest_closes(connection, [row.id for row in found], today)
+        scores = read.current_confidence_scores(connection, [row.id for row in found])
         display = {
             row.symbol: Display(
-                name=row.name, sector=row.sector, price=closes.get(row.id)
+                name=row.name,
+                sector=row.sector,
+                price=closes.get(row.id),
+                confidence_score=scores.get(row.id),
             )
             for row in found
         }
