@@ -169,15 +169,43 @@ Run the production worker from `development/backend`:
 ../../.venv/bin/python -m src.pipeline.scheduler
 ```
 
-The worker performs a recovery/catch-up run on supervisor start, then schedules
-daily at 09:00 America/Los_Angeles. `--test` executes one **live** complete run;
+The worker performs a recovery/catch-up run of the pipeline on supervisor start,
+then schedules three jobs daily, America/Los_Angeles: the pipeline at 09:00,
+GDELT at 09:30 and the sentiment job at 09:45. The sentiment job's last step is
+the news events job (S4-01), so 09:45 schedules both. A platform scheduler that
+runs one job per invocation uses the same times:
+
+```bash
+python -m src.pipeline.scheduler --once                  # 09:00
+python -m src.pipeline.scheduler --once --job gdelt      # 09:30
+python -m src.pipeline.scheduler --once --job sentiment  # 09:45, needs the scorer (below)
+```
+
+A failed sentiment run, or one skipped because another run holds its lock, exits
+1 under `--once` and is a failed job in the daemon, so it alerts like a failed
+pipeline run. That exit code depends only on the weighting. An events step that
+failed, or that hasn't stored a batch for 2 days, doesn't change it; `cli
+health` lists it under `advisories` instead, as `news_events:failed` or
+`news_events:stale`. They are advisories, like GDELT's: the report stays healthy
+and `cli health` still exits 0, so read `advisories` in the monitor if a missed
+events run should page. The API keeps serving the last good events batch until
+it is 7 days old. With `NEWS_EVENTS=false` the step is skipped and neither
+advisory is reported.
+
+The sentiment run starts 45 minutes after the pipeline and reads whichever
+publication is current when it starts. It isn't chained to the pipeline: if the
+09:00 run is late or fails, sentiment uses the previous publication's companies.
+
+`--test` executes one **live** complete run;
 it is not an offline verification option. Use pytest with synthetic collectors
 for offline checks. `src/services/consensus_watchlist/scheduler/cron.py` remains
 the legacy JSON workflow and is not the database production scheduler.
 
-The Sprint 2 Confidence Score isn't in the daily cron (`main()`). For the demo,
-run the one-shot jobs by hand from `development/backend`, in this order, after
-the daily pipeline has published:
+The rest of the Sprint 2 Confidence Score isn't scheduled: `fundamentals`,
+`scores` and `prices` are in neither the daemon nor the list above, so the
+scheduled sentiment run refreshes the sentiment and the events but not the
+score. To refresh the score, run the one-shot jobs by hand from
+`development/backend`, in this order, after the daily pipeline has published:
 
 ```bash
 python -m src.pipeline.scheduler --once --job fundamentals  # needs SEC_USER_AGENT
@@ -231,6 +259,21 @@ HF_HOME=/srv/perennial/hf HF_HUB_OFFLINE=1 python -m src.pipeline.scheduler --on
 ```
 
 Keep the revision in step with `MODEL_REVISION` in `article_scorer.py`.
+
+**The events model.** The events step embeds headlines with
+`sentence-transformers/all-MiniLM-L6-v2`, pinned in
+`src/services/events/embedder.py`, through the same transformers install. It is
+about 87 MB. Pre-seed it into the same `HF_HOME`, or the offline run above
+fails the events step with `embedding_unavailable` (the weighting still stores
+its batch, and the run still exits 0):
+
+```bash
+HF_HOME=/srv/perennial/hf python -c "from huggingface_hub import snapshot_download; snapshot_download('sentence-transformers/all-MiniLM-L6-v2', revision='1110a243fdf4706b3f48f1d95db1a4f5529b4d41', allow_patterns=['config.json', 'model.safetensors', 'vocab.txt', 'tokenizer.json', 'tokenizer_config.json', 'special_tokens_map.json'])"
+HF_HOME=/srv/perennial/hf HF_HUB_OFFLINE=1 python -m src.pipeline.scheduler --once --job events
+```
+
+The second line reruns the events step alone and exits 0 only when it stored a
+batch, so it is the check that both the model and the cache are in place.
 
 `--job scores` derives `company_scores` from the latest successful
 `fundamental_scores` and `ticker_sentiment` batches, points `current_scores` at

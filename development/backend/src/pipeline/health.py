@@ -24,6 +24,12 @@ SEV2, SEV3 = "SEV2", "SEV3"
 # is an advisory: visible, never a watchlist issue, never unhealthy.
 GDELT_MAX_AGE = timedelta(days=2)
 
+# News events (S4-01): a daily derived run, the last step of the sentiment job,
+# whose exit code it doesn't change. One missed day is tolerated; the API keeps
+# serving the last good batch for 7 days. Advisories, like GDELT: the Insights
+# page is not the watchlist, so neither makes the report unhealthy.
+EVENTS_MAX_AGE = timedelta(days=2)
+
 
 def publication_window_start(now: datetime, holidays: Iterable[date]) -> datetime:
     """Start of the trading day whose D6 deadline (10:30 PT) most recently passed.
@@ -209,6 +215,27 @@ def health(
             ).scalar_one()
             if finished is None or now - finished > settings.market_cap_max_reuse_age:
                 advisories.append("market_caps:stale")
+        if settings is not None and settings.news_events:
+            for source in m.EVENT_SOURCES:
+                latest = conn.execute(
+                    select(m.ingestion_runs.c.status)
+                    .where(m.ingestion_runs.c.source == source)
+                    .order_by(
+                        m.ingestion_runs.c.started_at.desc(),
+                        m.ingestion_runs.c.id.desc(),
+                    )
+                    .limit(1)
+                ).scalar_one_or_none()
+                if latest in ("failed", "abandoned"):
+                    advisories.append(f"{source}:failed")
+                finished = conn.execute(
+                    select(func.max(m.ingestion_runs.c.finished_at)).where(
+                        m.ingestion_runs.c.source == source,
+                        m.ingestion_runs.c.status == "succeeded",
+                    )
+                ).scalar_one()
+                if finished is None or now - finished > EVENTS_MAX_AGE:
+                    advisories.append(f"{source}:stale")
     pub = current(engine)
     if pub is None:
         issues.append("publication:missing")
