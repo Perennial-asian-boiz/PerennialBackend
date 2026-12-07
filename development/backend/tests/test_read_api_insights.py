@@ -56,6 +56,7 @@ def test_the_top_events_with_their_articles(seeded, api, at):  # noqa: F811
         "rank",
         "title",
         "title_url",
+        "description",
         "symbols",
         "article_count",
         "outlet_count",
@@ -69,9 +70,29 @@ def test_the_top_events_with_their_articles(seeded, api, at):  # noqa: F811
     assert ceo["last_published_at"] == "2026-12-01T14:00:00+00:00"
     assert [a["headline"] for a in ceo["articles"]] == [a.headline for a in CEO]
     assert [a["outlet"] for a in ceo["articles"]] == ["Reuters", "Yahoo", "CNBC"]
-    assert set(ceo["articles"][0]) == {"headline", "outlet", "url", "published_at"}
+    assert set(ceo["articles"][0]) == {
+        "headline",
+        "outlet",
+        "url",
+        "published_at",
+        "summary",
+    }
+    assert [a["summary"] for a in ceo["articles"]] == [a.summary for a in CEO]
     assert ceo["title"] in [a["headline"] for a in ceo["articles"]]
     assert ceo["title_url"] in [a["url"] for a in ceo["articles"]]
+    # The description is the title article's own summary, word for word.
+    title = next(a for a in ceo["articles"] if a["url"] == ceo["title_url"])
+    assert ceo["description"] == title["summary"] == "Details topic-ceo here."
+
+
+def test_the_description_is_the_title_articles_summary_or_null():
+    first = {"url": "https://a", "summary": "First."}
+    blank = {"url": "https://b", "summary": "  "}
+    none = {"url": "https://c", "summary": None}
+    assert insights._description("https://a", [blank, first]) == "First."
+    assert insights._description("https://b", [first, blank]) is None
+    assert insights._description("https://c", [none]) is None
+    assert insights._description("https://z", [first]) is None
 
 
 @pytest.mark.db

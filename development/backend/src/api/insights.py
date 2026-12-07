@@ -14,6 +14,10 @@ still counts: its empty batch means the empty state, never the week before
 * older, or no batch at all: status "unavailable" (reason "expired" or
   "no_run") and no events, since every story in it is outside the window.
 
+Each event's description is its title article's summary as Finnhub stores it,
+word for word (null when it has none), and each article carries its own
+summary, so the page can show a short description without generated text.
+
 as_of is the batch's built_at (the run's time), or its imported_at when the
 batch holds no event. Reads only the columns perennial_api is granted.
 
@@ -63,7 +67,7 @@ FAVOURABLE_AT = 0.2
 UNFAVOURABLE_AT = -0.2
 EVENT_ARTICLE_COLUMNS = ("id", "news_event_id", "news_article_id", "position")
 BATCH_COLUMNS = ("id", "source", "record_count", "imported_at")
-ARTICLE_COLUMNS = ("id", "headline", "outlet", "url", "published_at")
+ARTICLE_COLUMNS = ("id", "headline", "summary", "outlet", "url", "published_at")
 
 
 class EventArticle(BaseModel):
@@ -71,6 +75,9 @@ class EventArticle(BaseModel):
     outlet: str = Field(description="The outlet as Finnhub names it")
     url: str = Field(description="Link to the original article")
     published_at: str = Field(description="ISO 8601 UTC")
+    summary: str | None = Field(
+        description="The article's own summary as Finnhub stores it, or null"
+    )
 
 
 class EventCompany(BaseModel):
@@ -100,6 +107,9 @@ class NewsEvent(BaseModel):
     rank: int = Field(description="1 = top: most outlets, then articles, then newest")
     title: str = Field(description="One of its articles' headlines, word for word")
     title_url: str = Field(description="That article's link")
+    description: str | None = Field(
+        description="The title article's summary, word for word, or null"
+    )
     symbols: list[str] = Field(description="Tickers of the companies it names")
     article_count: int
     outlet_count: int = Field(description="Distinct outlets")
@@ -176,6 +186,15 @@ def _companies(stored: Any, names: Mapping[str, str | None]) -> dict[str, Any]:
     return {"status": "ok", "hurt": hurt, "benefit": benefit}
 
 
+def _description(title_url: str, articles: list[dict[str, Any]]) -> str | None:
+    """The title article's own summary, word for word: never generated text."""
+    for article in articles:
+        if article["url"] == title_url:
+            summary = (article["summary"] or "").strip()
+            return summary or None
+    return None
+
+
 def served(conn: Connection, at: datetime) -> tuple[dict[str, Any], str]:
     """(body without api_version, ETag). Stored batches never change, so the
     batch id and its freshness at `at` are the ETag."""
@@ -213,7 +232,12 @@ def served(conn: Connection, at: datetime) -> tuple[dict[str, Any], str]:
     if rows:
         for s in conn.execute(
             select(
-                ea.c.news_event_id, a.c.headline, a.c.outlet, a.c.url, a.c.published_at
+                ea.c.news_event_id,
+                a.c.headline,
+                a.c.summary,
+                a.c.outlet,
+                a.c.url,
+                a.c.published_at,
             )
             .join(a, a.c.id == ea.c.news_article_id)
             .where(ea.c.news_event_id.in_(list(stories)))
@@ -225,6 +249,7 @@ def served(conn: Connection, at: datetime) -> tuple[dict[str, Any], str]:
                     "outlet": s.outlet,
                     "url": s.url,
                     "published_at": _iso(s.published_at),
+                    "summary": s.summary,
                 }
             )
     tickers = sorted({symbol for r in rows for symbol in r.symbols})
@@ -247,6 +272,7 @@ def served(conn: Connection, at: datetime) -> tuple[dict[str, Any], str]:
             "outlet_count": r.outlet_count,
             "first_published_at": _iso(r.first_published_at),
             "last_published_at": _iso(r.last_published_at),
+            "description": _description(r.title_url, stories[r.id]),
             "articles": stories[r.id],
             "companies": _companies(r.company_sentiment, names),
         }

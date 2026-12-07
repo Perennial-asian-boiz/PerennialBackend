@@ -442,7 +442,7 @@ The route reads only `ticker_sentiment(id, batch_id, security_id, tallied_on)`, 
 This week's top company news events for the Insights page (S4-01). The nightly events job (`src/services/events/job.py`, rule `events-v1`) groups the last 7 days of Finnhub company news into events and stores them as one `news_events` batch, which names the `news_articles` batch it read in `run_dependencies`.
 
 - **Which events:** the newest `news_events` batch (only successful runs store one), its first 5 by rank. Events rank by distinct outlets (as Finnhub names them), then articles, then the newest article. An event needs at least 3 articles from 2 outlets; roundups tagged to more than 4 companies never count. There is no filler: fewer qualifying events means fewer in the list.
-- **Each event:** `title` is one of its articles' headlines, word for word, and `title_url` that article's link. `symbols` are the tickers its articles are stored for, `article_count` / `outlet_count` its counts, `first_published_at` / `last_published_at` its date range (at most 2 days apart), and `articles` its stories oldest first (`headline`, `outlet`, `url`, `published_at`).
+- **Each event:** `title` is one of its articles' headlines, word for word, and `title_url` that article's link. `symbols` are the tickers its articles are stored for, `article_count` / `outlet_count` its counts, `first_published_at` / `last_published_at` its date range (at most 2 days apart), and `articles` its stories oldest first (`headline`, `outlet`, `url`, `published_at`, `summary`). `description` is the title article's `summary`, word for word, or `null` when it has none; each article's `summary` is its own, as Finnhub stores it (decision 125). Nothing is generated.
 - **Companies likely to be hurt or to benefit (S4-03, S4-02):** each event's `companies` lists the companies it names whose coverage in its own articles is unfavourable (`hurt`) or favourable (`benefit`).
   - The events job stores, for every ticker in `symbols`, the mean `article_sentiment` score over the event's articles scored for that company (rule `company-sentiment-v1`). A company is `hurt` at `unfavourable_at` (-0.2) or below and in `benefit` at `favourable_at` (0.2) or above.
   - Each entry has `ticker`, `name`, `articles` (how many of the event's articles are scored for it) and `score` (that mean, -1 to 1). `hurt` is most unfavourable first, `benefit` most favourable first.
@@ -457,19 +457,22 @@ This week's top company news events for the Insights page (S4-01). The nightly e
  "stale": false, "rule_version": "events-v1", "window_days": 7, "limit": 5,
  "favourable_at": 0.2, "unfavourable_at": -0.2,
  "events": [{"rank": 1, "title": "Nvidia board ousts CEO Jensen Huang",
-             "title_url": "https://finnhub.io/api/news?id=123", "symbols": ["NVDA"],
+             "title_url": "https://finnhub.io/api/news?id=123",
+             "description": "Nvidia's board voted to remove Jensen Huang as chief executive...",
+             "symbols": ["NVDA"],
              "article_count": 9, "outlet_count": 4,
              "first_published_at": "2026-12-01T13:05:00+00:00",
              "last_published_at": "2026-12-02T20:40:00+00:00",
              "articles": [{"headline": "Nvidia board ousts CEO Jensen Huang", "outlet": "Reuters",
                            "url": "https://finnhub.io/api/news?id=123",
-                           "published_at": "2026-12-01T13:05:00+00:00"}, "..."],
+                           "published_at": "2026-12-01T13:05:00+00:00",
+                           "summary": "Nvidia's board voted to remove Jensen Huang as chief executive..."}, "..."],
              "companies": {"status": "ok",
                            "hurt": [{"ticker": "NVDA", "name": "NVIDIA Corp", "articles": 9, "score": -0.61}],
                            "benefit": []}}, "... up to 5 ..."]}
 ```
 
-The route reads only `news_events` (never `row_number`), `securities` (the company names), `news_event_articles`, `news_articles(id, headline, outlet, url, published_at)` and `source_batches(id, source, record_count, imported_at)` (to find the newest events batch even when it holds no event; never `payload` or `content_hash`).
+The route reads only `news_events` (never `row_number`), `securities` (the company names), `news_event_articles`, `news_articles(id, headline, outlet, url, published_at, summary)` and `source_batches(id, source, record_count, imported_at)` (to find the newest events batch even when it holds no event; never `payload` or `content_hash`).
 
 ## `GET /v1/market-status`
 

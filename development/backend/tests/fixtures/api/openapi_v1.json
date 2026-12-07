@@ -1011,6 +1011,18 @@
           "title": "Published At",
           "type": "string"
         },
+        "summary": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The article's own summary as Finnhub stores it, or null",
+          "title": "Summary"
+        },
         "url": {
           "description": "Link to the original article",
           "title": "Url",
@@ -1021,7 +1033,8 @@
         "headline",
         "outlet",
         "url",
-        "published_at"
+        "published_at",
+        "summary"
       ],
       "title": "EventArticle",
       "type": "object"
@@ -1906,6 +1919,18 @@
           "$ref": "#/components/schemas/EventCompanies",
           "description": "The companies it names that it is likely to hurt or benefit"
         },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The title article's summary, word for word, or null",
+          "title": "Description"
+        },
         "first_published_at": {
           "description": "ISO 8601 UTC",
           "title": "First Published At",
@@ -1949,6 +1974,7 @@
         "rank",
         "title",
         "title_url",
+        "description",
         "symbols",
         "article_count",
         "outlet_count",
