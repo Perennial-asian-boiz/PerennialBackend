@@ -5,6 +5,11 @@ company_summaries.summarize(engine, adapter) as the importer login (the
 application's DATABASE_URL, OPERATIONS.md), prints the CS-7 coverage counts
 only, and exits non-zero on a failed run. It is never scheduled.
 
+Amended 2026-12-08 (the About card fix): the adapter is
+FallbackDescriptions(WikipediaDescriptions(..., sec.cik), sec), so Wikidata
+and Wikipedia are asked first, with the same SEC_USER_AGENT, and the 10-K is
+the fallback. FakeSec answers those hosts too (no item unless sec.wiki has one).
+
 Amended 2026-10-28 (ED-8, decisions 89-90; packet 2d52f06): the adapter is
 SecTenKDescriptions(EdgarClient(requests.Session(), settings.sec_user_agent),
 seeded_ciks(engine)). FMP_API_KEY is neither needed nor read, and the FMP adapter
@@ -115,9 +120,13 @@ def no_secret_or_company_text(*outputs):
         assert "sec.gov/Archives" not in output
 
 
+SUMMARY_HOSTS = {"www.sec.gov", "data.sec.gov", "www.wikidata.org", "en.wikipedia.org"}
+
+
 def sec_hosts_only(fake):
+    """SEC, plus Wikidata and Wikipedia for the Wikipedia-first lookup (2026-12-08)."""
     assert fake.requests
-    assert {urlsplit(url).hostname for url in fake.urls()} <= {"www.sec.gov", "data.sec.gov"}
+    assert {urlsplit(url).hostname for url in fake.urls()} <= SUMMARY_HOSTS
 
 
 # ── the subcommand ───────────────────────────────────────────
@@ -179,6 +188,44 @@ def test_a_seeded_cik_is_used_and_the_map_is_not_fetched(
     assert MAP_URL not in sec.urls()
     assert sub_url(444) in sec.urls()
     assert row(engine, "ZZAS")["summary_status"] == "ok"
+
+
+@pytest.mark.db
+def test_a_wikipedia_opening_is_stored_first_and_sec_is_the_fallback(
+    engine, importer_url, sec, monkeypatch, capsys
+):
+    """2026-12-08: Wikipedia's opening sentence first, found by CIK on Wikidata;
+    a company Wikidata has no item for keeps the 10-K's first useful sentence."""
+    for symbol in ("ZZWA", "ZZWB"):
+        seed_security(
+            engine, symbol, name=f"Synthetic {symbol}", profile={"sector": "Industrials"}
+        )
+    members(monkeypatch, "ZZWA", "ZZWB")
+    company(sec, "ZZWA", 121)
+    company(sec, "ZZWB", 122)
+    sec.wiki[121] = (
+        "Q90121",
+        "Synthetic Tools Inc.",
+        "Synthetic Tools Inc. (/ˈtuːlz/; stylized as STI) is an American company"
+        " that makes garden tools in Ohio. It was founded in 1901.",
+    )
+    monkeypatch.setenv("DATABASE_URL", importer_url)
+    monkeypatch.setenv("SEC_USER_AGENT", UA)
+    assert cli_main(["summaries"]) == 0
+    capsys.readouterr()
+    assert row(engine, "ZZWA")["summary"] == (
+        "Synthetic Tools Inc. is an American company that makes garden tools in Ohio."
+    )
+    assert source(engine, "ZZWA") == (
+        "Wikipedia",
+        "https://en.wikipedia.org/wiki/Synthetic_Tools_Inc.",
+    )
+    assert row(engine, "ZZWB")["summary"] == " ".join(PROSE[:2])
+    assert source(engine, "ZZWB") == ("SEC EDGAR", doc_url(122))
+    # Wikimedia's policy: every request names the client.
+    wiki = [r for r in sec.requests if "wiki" in urlsplit(r[0]).hostname]
+    assert wiki and all(r[2].get("User-Agent") == UA for r in wiki)
+    sec_hosts_only(sec)
 
 
 @pytest.mark.db

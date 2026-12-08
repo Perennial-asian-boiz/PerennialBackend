@@ -61,6 +61,12 @@ URL = "https://profiles.example.com/zz/profile"
 SOURCE = "Synthetic Profiles"
 
 
+# Filing housekeeping only: no sentence an About card could show (2026-12-08).
+BOILERPLATE_ONLY = (
+    "The Company's fiscal year is the 52- or 53-week period that ends in September."
+)
+
+
 def cs():
     from src.ingestion import company_summaries
 
@@ -76,18 +82,41 @@ def normalized(value):
 
 
 # CS-2's cases: description -> the excerpt (None: summary_unavailable).
+# Since s1-12-v4 (2026-12-08) the excerpt is the first useful sentence, with
+# the next one when the first is under MIN_EXCERPT_CHARS (every EASY one is).
 SELECTION = {
-    "readable_lead": (joined(EASY), joined(EASY[:4])),
-    # No reading-level limit: the opening window wins however hard it reads.
-    "hard_lead": (joined(HARD + EASY[:4]), joined(HARD + EASY[:2])),
+    "readable_lead": (joined(EASY), joined(EASY[:2])),
+    # No reading-level limit: the opening sentence wins however hard it reads.
+    "hard_lead": (joined(HARD + EASY[:4]), HARD[0]),
     "three_then_hard": (
         joined(EASY[:3] + [HARD[0]] + EASY[3:4]),
-        joined(EASY[:3] + [HARD[0]]),
+        joined(EASY[:2]),
     ),
-    "hard_then_two": (joined([HARD[1]] + EASY[:2]), joined([HARD[1]] + EASY[:2])),
+    "hard_then_two": (joined([HARD[1]] + EASY[:2]), HARD[1]),
     "exactly_two": (joined(EASY[:2]), joined(EASY[:2])),
-    "only_hard": (joined(HARD), joined(HARD)),
-    "single_sentence": (EASY[0], None),
+    "only_hard": (joined(HARD), HARD[0]),
+    "single_sentence": (EASY[0], EASY[0]),
+    "single_long_sentence": (HARD[0], HARD[0]),
+    # Apple's 10-K: a good first sentence, then the fiscal year (2026-12-08).
+    "good_then_boilerplate": (
+        joined([HARD[0], BOILERPLATE_ONLY, EASY[0]]),
+        HARD[0],
+    ),
+    "boilerplate_first": (joined([BOILERPLATE_ONLY, HARD[1]]), HARD[1]),
+    # A short first sentence never takes boilerplate with it.
+    "short_then_boilerplate": (joined([EASY[0], BOILERPLATE_ONLY]), EASY[0]),
+    "boilerplate_only": (BOILERPLATE_ONLY, None),
+    "as_used_in": (
+        "As used in this report, the Company refers to Synthetic Tools. " + EASY[1],
+        EASY[1],
+    ),
+    "forward_looking": (
+        "This section contains forward-looking statements. " + HARD[0],
+        HARD[0],
+    ),
+    # A heading-like line with no terminal punctuation is never the summary.
+    "unterminated": ("Synthetic Tools overview", None),
+    "too_long": ("It makes " + "very " * 100 + "fine tools.", None),
     "empty": ("", None),
     "whitespace_only": ("  \n\t ", None),
 }
@@ -179,7 +208,7 @@ def test_cs2_the_splitter_is_ours_not_textstats():
     assert "textstat" not in source
 
 
-# ── CS-2: windows of 4, then 3, then 2, in document order ────
+# ── CS-2: the first useful sentence, in document order ────
 
 
 @pytest.mark.parametrize("case", sorted(SELECTION))
@@ -197,8 +226,8 @@ def test_cs2_a_none_description_is_unavailable():
 
 
 def test_cs2_the_window_is_joined_with_single_spaces():
-    messy = "  " + "\n\n".join(EASY[:2]) + "   \t" + EASY[2] + "\n"
-    assert cs().select_excerpt(messy).text == joined(EASY[:3])
+    messy = "  " + EASY[0] + "\n\n" + EASY[1].replace(" ", "  \t") + "\n"
+    assert cs().select_excerpt(messy).text == joined(EASY[:2])
 
 
 def test_cs2_the_grade_is_textstats_flesch_kincaid_of_the_stored_text():
@@ -363,7 +392,7 @@ def test_cs1_a_passing_window_is_stored_with_its_source(engine):
     after = datetime.now(timezone.utc)
     assert result.succeeded and result.error_code is None
     row = stored(engine, "ZZSA")
-    assert row["summary"] == joined(EASY[:4])
+    assert row["summary"] == joined(EASY[:2])
     assert row["summary_status"] == "ok"
     assert (
         abs(float(row["summary_grade"]) - textstat.flesch_kincaid_grade(row["summary"]))
@@ -380,8 +409,8 @@ def test_cs1_a_passing_window_is_stored_with_its_source(engine):
 @pytest.mark.db
 @pytest.mark.parametrize(
     "description",
-    [EASY[0], "", None],
-    ids=["single_sentence", "empty", "no_description"],
+    [BOILERPLATE_ONLY, "", None],
+    ids=["boilerplate_only", "empty", "no_description"],
 )
 def test_cs1_no_window_or_no_description_is_unavailable_and_counted(
     engine, description
@@ -416,7 +445,7 @@ def test_cs1_a_provider_error_fails_the_run_and_touches_no_row(engine):
 @pytest.mark.db
 def test_cs1_an_unchanged_description_is_skipped_and_no_row_is_rewritten(engine):
     symbols = members(engine, "ZZDA", "ZZDB")
-    descriptions = {"ZZDA": joined(EASY), "ZZDB": EASY[0]}  # one sentence: no window
+    descriptions = {"ZZDA": joined(EASY), "ZZDB": BOILERPLATE_ONLY}  # no sentence
     run(engine, FakeAdapter(descriptions), symbols)
     before = {s: stored(engine, s) for s in symbols}
     again = run(engine, FakeAdapter(descriptions), symbols)
@@ -435,7 +464,7 @@ def test_cs1_a_changed_description_is_processed_again(engine):
     first = stored(engine, "ZZCA")
     run(engine, FakeAdapter({"ZZCA": joined(EASY[2:])}), symbols)
     second = stored(engine, "ZZCA")
-    assert second["summary"] == joined(EASY[2:6])
+    assert second["summary"] == joined(EASY[2:4])
     assert second["description_digest"] != first["description_digest"]
 
 
@@ -444,7 +473,7 @@ def test_cs1_stale_good_is_cleared_when_the_new_description_has_no_window(engine
     symbols = members(engine, "ZZGA")
     run(engine, FakeAdapter({"ZZGA": joined(EASY)}), symbols)
     assert stored(engine, "ZZGA")["summary_status"] == "ok"
-    result = run(engine, FakeAdapter({"ZZGA": EASY[0]}), symbols)  # one sentence
+    result = run(engine, FakeAdapter({"ZZGA": BOILERPLATE_ONLY}), symbols)
     assert result.succeeded
     row = stored(engine, "ZZGA")
     assert row["summary_status"] == "unavailable"
@@ -617,7 +646,7 @@ def test_cs7_each_run_reports_coverage_without_company_text(engine, caplog):
     descriptions = {
         "ZZRA": joined(EASY),
         "ZZRB": joined(HARD + EASY[:4]),
-        "ZZRC": HARD[0],  # one sentence: no window
+        "ZZRC": BOILERPLATE_ONLY,  # no useful sentence
     }
     caplog.set_level(logging.DEBUG)
     caplog.clear()

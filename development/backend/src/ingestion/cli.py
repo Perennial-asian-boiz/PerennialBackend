@@ -124,12 +124,15 @@ def main(argv: Optional[List[str]] = None) -> int:
 def _summaries(engine: Any, settings: Any) -> int:
     """S1-12 (decision 76): run by hand, never scheduled. Counts only on stdout.
 
-    Descriptions come from SEC EDGAR (decisions 89-90, ED-8); FMP_API_KEY isn't read.
+    Descriptions come from Wikipedia's article opening, found through Wikidata
+    by CIK, and else from SEC EDGAR (decisions 89-90, ED-8). Both use
+    SEC_USER_AGENT; FMP_API_KEY isn't read.
     """
     import requests
 
-    from src.ingestion.company_summaries import summarize
+    from src.ingestion.company_summaries import FallbackDescriptions, summarize
     from src.ingestion.sec_descriptions import SecTenKDescriptions, seeded_ciks
+    from src.ingestion.wikipedia_descriptions import WikipediaDescriptions
     from src.services.fundamentals.edgar import EdgarClient, user_agent_ok
 
     agent = settings.sec_user_agent
@@ -137,7 +140,9 @@ def _summaries(engine: Any, settings: Any) -> int:
         emit({"error_code": "missing_credential"})
         return 1
     client = EdgarClient(requests.Session(), agent)
-    result = summarize(engine, SecTenKDescriptions(client, seeded_ciks(engine)))
+    sec = SecTenKDescriptions(client, seeded_ciks(engine))
+    wikipedia = WikipediaDescriptions(requests.Session(), agent, sec.cik)
+    result = summarize(engine, FallbackDescriptions(wikipedia, sec))
     if not result.succeeded:
         emit({"error_code": result.error_code})
         return 1
