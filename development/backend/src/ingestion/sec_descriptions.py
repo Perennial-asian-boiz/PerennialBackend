@@ -271,6 +271,20 @@ class SecTenKDescriptions:
         # Raised outside the except block: no __cause__ or __context__ to leak.
         raise DescriptionAdapterError(code)
 
+    def cik(self, symbol: str) -> int | None:
+        """The symbol's CIK (ED-1), for WikipediaDescriptions' lookup.
+
+        Raises DescriptionAdapterError with the transport's code on failure.
+        """
+        code = None
+        try:
+            return self._cik(symbol)
+        except EdgarError as exc:
+            code = _transport_code(exc.args[0] if exc.args else None)
+        except Exception:
+            code = "unexpected_error"
+        raise DescriptionAdapterError(code)
+
     def _cik(self, symbol: str) -> int | None:
         if symbol in self._seeded:
             return self._seeded[symbol]
