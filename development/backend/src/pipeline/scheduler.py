@@ -17,10 +17,12 @@ trading days. `--job daily` runs the Confidence Score's jobs one after another
 (DAILY_STEPS): prices, fundamentals, fair_values, sentiment (whose last step is
 the events job), then scores. Each step starts when the one before has ended, so
 the scores never combine an older sentiment or events batch than the run made.
-A failed required step stops the chain and fails it; prices and fair_values feed
-nothing later, so their failure is logged and the chain carries on. It runs
-after the US close because the prices job starts no run while the market is
-open. The exit code is the success
+A step that fails holds back only the steps that read what it stores: fair_values
+needs the fundamentals, and scores needs the fundamentals and the sentiment.
+prices, fundamentals and sentiment need nothing from each other, so each runs
+whatever happened to the others. The chain fails when fundamentals, sentiment or
+scores failed or was skipped. It runs after the US close because the prices job
+starts no run while the market is open. The exit code is the success
 signal: 0 when the job completed, 1 otherwise, including when another run
 already holds the pipeline lock, so a skipped overlapping run alerts instead of
 passing as success. Missed runs and missed publications are reported by
@@ -92,16 +94,19 @@ def run_full_pipeline(settings: Settings | None = None) -> int | None:
     return None
 
 
-# The Confidence Score's jobs in the order they feed each other: (job, required).
-# A required step that fails stops the chain. prices and fair_values feed no
-# later step: prices also exits 1 with no run while the market is open.
-DAILY_STEPS: tuple[tuple[str, bool], ...] = (
-    ("prices", False),
-    ("fundamentals", True),
-    ("fair_values", False),
-    ("sentiment", True),  # its last step is the events job
-    ("scores", True),  # reads the fundamentals, sentiment and events just stored
+# The Confidence Score's jobs in the order they run: (job, the steps whose
+# stored output it reads). A step runs only when every step it reads succeeded
+# in this chain, so a failure holds back what depends on it and nothing else.
+DAILY_STEPS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("prices", ()),  # exits 1 with no run while the market is open
+    ("fundamentals", ()),
+    ("fair_values", ("fundamentals",)),
+    ("sentiment", ()),  # its last step is the events job
+    ("scores", ("fundamentals", "sentiment")),  # and the events sentiment stored
 )
+# The steps the Confidence Score is made of: one failed or skipped fails the
+# chain. prices and fair_values feed no score, so theirs is only logged.
+DAILY_REQUIRED = frozenset({"fundamentals", "sentiment", "scores"})
 
 
 class DailyRunFailed(RuntimeError):
@@ -112,26 +117,37 @@ class DailyRunFailed(RuntimeError):
 
 
 def run_daily(settings: Settings | None = None) -> int:
-    """Run DAILY_STEPS in order; 0 only when every required step exited 0.
+    """Run DAILY_STEPS in order; 0 only when every DAILY_REQUIRED step exited 0.
 
-    Each step logs its own failure. A step that raises is logged by type only
-    and counts as failed, so one step can't take the rest down unreported.
+    A step is skipped when a step it reads failed or was skipped; every other
+    step still runs. Each step logs its own failure. A step that raises is
+    logged by type only and counts as failed, so one step can't take the rest
+    down unreported.
     """
-    for job, required in DAILY_STEPS:
+    succeeded: set[str] = set()
+    for job, reads in DAILY_STEPS:
+        blocked = [name for name in reads if name not in succeeded]
+        if blocked:
+            logger.error(
+                "daily step=%s status=skipped needs=%s", job, ",".join(blocked)
+            )
+            continue
         try:
             code = run_once(job, settings)
         except Exception as exc:
             logger.error("daily step=%s raised: %s", job, describe_exception(exc))
             code = 1
         if code == 0:
+            succeeded.add(job)
             logger.info("daily step=%s status=succeeded", job)
-        elif required:
-            logger.error("daily stopped at step=%s exit=%s", job, code)
-            return 1
+        elif job in DAILY_REQUIRED:
+            logger.error("daily step=%s status=failed exit=%s", job, code)
         else:
-            logger.warning(
-                "daily step=%s exit=%s; not required, carrying on", job, code
-            )
+            logger.warning("daily step=%s status=failed exit=%s", job, code)
+    missing = sorted(DAILY_REQUIRED - succeeded)
+    if missing:
+        logger.error("daily run failed steps=%s", ",".join(missing))
+        return 1
     return 0
 
 

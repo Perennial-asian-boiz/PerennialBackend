@@ -188,14 +188,30 @@ def test_the_daily_chain_runs_each_job_in_the_order_they_feed_each_other(monkeyp
     assert ran.index('fair_values') > ran.index('fundamentals')
 
 
-@pytest.mark.parametrize('failed, ran_after', [
-    ('fundamentals', ['prices', 'fundamentals']),
-    ('sentiment', ['prices', 'fundamentals', 'fair_values', 'sentiment']),
-    ('scores', ['prices', 'fundamentals', 'fair_values', 'sentiment', 'scores']),
+@pytest.mark.parametrize('failed, ran, skipped', [
+    # fundamentals feeds fair_values and scores; sentiment (with events) reads neither
+    ('fundamentals', ['prices', 'fundamentals', 'sentiment'], ['fair_values', 'scores']),
+    ('sentiment', ['prices', 'fundamentals', 'fair_values', 'sentiment'], ['scores']),
+    ('scores', ['prices', 'fundamentals', 'fair_values', 'sentiment', 'scores'], []),
 ])
-def test_a_failed_required_step_stops_the_chain_and_fails_it(monkeypatch, failed, ran_after):
-    code, ran = _chain(monkeypatch, {failed: 1})
-    assert code == 1 and ran == ran_after
+def test_a_failed_step_holds_back_only_the_steps_that_read_it(monkeypatch, caplog, failed, ran, skipped):
+    import logging
+    with caplog.at_level(logging.INFO):
+        code, did = _chain(monkeypatch, {failed: 1})
+    assert code == 1 and did == ran
+    for job in skipped:
+        assert f'daily step={job} status=skipped needs=' in caplog.text
+    assert f'daily step={failed} status=failed exit=1' in caplog.text
+    assert 'daily run failed steps=' in caplog.text
+
+
+def test_fundamentals_and_sentiment_both_failing_still_runs_prices_and_names_both(monkeypatch, caplog):
+    import logging
+    with caplog.at_level(logging.INFO):
+        code, did = _chain(monkeypatch, {'fundamentals': 1, 'sentiment': 1})
+    assert code == 1 and did == ['prices', 'fundamentals', 'sentiment']
+    assert 'daily step=scores status=skipped needs=fundamentals,sentiment' in caplog.text
+    assert 'daily run failed steps=fundamentals,scores,sentiment' in caplog.text
 
 
 @pytest.mark.parametrize('failed', ['prices', 'fair_values'])
@@ -205,7 +221,16 @@ def test_prices_and_fair_values_never_hold_the_scores_back(monkeypatch, caplog, 
     with caplog.at_level(logging.WARNING):
         code, ran = _chain(monkeypatch, {failed: 1})
     assert code == 0 and ran[-1] == 'scores' and len(ran) == 5
-    assert f'daily step={failed} exit=1' in caplog.text
+    assert f'daily step={failed} status=failed exit=1' in caplog.text
+
+
+def test_every_step_reads_only_steps_that_run_before_it():
+    from src.pipeline import scheduler
+    seen = set()
+    for job, reads in scheduler.DAILY_STEPS:
+        assert set(reads) <= seen
+        seen.add(job)
+    assert scheduler.DAILY_REQUIRED <= seen
 
 
 def test_a_step_that_raises_is_a_failed_step_logged_without_its_message(monkeypatch, caplog):
@@ -213,7 +238,7 @@ def test_a_step_that_raises_is_a_failed_step_logged_without_its_message(monkeypa
     sentinel = 'SYNTHETIC_DAILY_SECRET'
     with caplog.at_level(logging.INFO):
         code, ran = _chain(monkeypatch, {'sentiment': RuntimeError('https://provider.invalid/?token=' + sentinel)})
-    assert code == 1 and ran[-1] == 'sentiment'
+    assert code == 1 and ran[-1] == 'sentiment'  # scores, which reads it, is skipped
     assert sentinel not in caplog.text and 'daily step=sentiment raised' in caplog.text
 
 
