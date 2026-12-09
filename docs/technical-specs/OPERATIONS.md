@@ -171,19 +171,44 @@ Run the production worker from `development/backend`:
 
 The worker performs a recovery/catch-up run of the pipeline on supervisor start,
 then schedules three jobs daily, America/Los_Angeles: the pipeline at 09:00,
-GDELT at 09:30 and the sentiment job at 09:45. The sentiment job's last step is
-the news events job (S4-01), so 09:45 schedules both. A platform scheduler that
-runs one job per invocation uses the same times:
+GDELT at 09:30 and the score chain at 18:00. A platform scheduler that runs one
+job per invocation uses the same times:
 
 ```bash
-python -m src.pipeline.scheduler --once                  # 09:00
-python -m src.pipeline.scheduler --once --job gdelt      # 09:30
-python -m src.pipeline.scheduler --once --job sentiment  # 09:45, needs the scorer (below)
+python -m src.pipeline.scheduler --once                # 09:00
+python -m src.pipeline.scheduler --once --job gdelt    # 09:30
+python -m src.pipeline.scheduler --once --job daily    # 18:00, needs the scorer (below)
 ```
 
-A failed sentiment run, or one skipped because another run holds its lock, exits
-1 under `--once` and is a failed job in the daemon, so it alerts like a failed
-pipeline run. That exit code depends only on the weighting. An events step that
+### The score chain (`--job daily`)
+
+`--job daily` runs the Confidence Score's jobs one after another, each starting
+when the one before has ended:
+
+| Step | Needs | If it fails |
+|---|---|---|
+| `prices` | `FINNHUB_API_KEY` | Logged; the chain carries on. It starts no run while the market is open. |
+| `fundamentals` | `SEC_USER_AGENT` | The chain stops and fails. |
+| `fair_values` | the fundamentals just stored | Logged; the chain carries on. |
+| `sentiment` | `FINNHUB_API_KEY`, the scorer | The chain stops and fails. Its last step is the news events job (S4-01). |
+| `scores` | the three above | The chain fails. |
+
+- **Why chained:** the scores combine the newest fundamentals, sentiment and
+  events batches (decision 127). Started by the clock, a slow sentiment run
+  would leave the scores a day behind the Insights events.
+- **Why 18:00:** after the US close, so the prices step has a close to store,
+  and after the 09:00 pipeline, so the chain reads the day's publication. It
+  isn't chained to the pipeline: if that run is late or fails, the chain uses
+  the previous publication's companies.
+- **Exit code:** 0 only when `fundamentals`, `sentiment` and `scores` all
+  exited 0. A failed chain, or a step skipped because another run holds its
+  lock, exits 1 under `--once` and is a failed job in the daemon, so it alerts
+  like a failed pipeline run. The log names the step: `daily stopped at
+  step=<job>`.
+- **Each job still runs alone** (`--job fundamentals`, `--job scores`, ...), to
+  rerun one step by hand.
+
+The sentiment step's exit code depends only on the weighting. An events step that
 failed, or that hasn't stored a batch for 2 days, doesn't change it; `cli
 health` lists it under `advisories` instead, as `news_events:failed` or
 `news_events:stale`. They are advisories, like GDELT's: the report stays healthy
@@ -192,26 +217,10 @@ events run should page. The API keeps serving the last good events batch until
 it is 7 days old. With `NEWS_EVENTS=false` the step is skipped and neither
 advisory is reported.
 
-The sentiment run starts 45 minutes after the pipeline and reads whichever
-publication is current when it starts. It isn't chained to the pipeline: if the
-09:00 run is late or fails, sentiment uses the previous publication's companies.
-
 `--test` executes one **live** complete run;
 it is not an offline verification option. Use pytest with synthetic collectors
 for offline checks. `src/services/consensus_watchlist/scheduler/cron.py` remains
 the legacy JSON workflow and is not the database production scheduler.
-
-The rest of the Sprint 2 Confidence Score isn't scheduled: `fundamentals`,
-`scores` and `prices` are in neither the daemon nor the list above, so the
-scheduled sentiment run refreshes the sentiment and the events but not the
-score. To refresh the score, run the one-shot jobs by hand from
-`development/backend`, in this order, after the daily pipeline has published:
-
-```bash
-python -m src.pipeline.scheduler --once --job fundamentals  # needs SEC_USER_AGENT
-python -m src.pipeline.scheduler --once --job sentiment     # needs FINNHUB_API_KEY
-python -m src.pipeline.scheduler --once --job scores
-```
 
 `--job sentiment` also collects social posts right before the weighting: it runs
 the Mastodon server crawler, then the Bluesky, Mastodon and YouTube scripts in

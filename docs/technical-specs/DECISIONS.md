@@ -35,7 +35,7 @@ The Confidence Score's third component, event exposure (15%, always missing unti
 
 ### Open
 
-- **The scores job isn't scheduled.** Exposure is only as fresh as the last `--job scores` run; running it after the daily events step would keep it current.
+- **The scores job runs in the daily chain** (`--job daily`, since 2026-12-09), right after the sentiment and events step, so exposure is as fresh as that day's events. A `--job sentiment` run by hand doesn't refresh it.
 - **A company in a single listed event can't be yellow**; yellow only comes from mixed events.
 - **FinBERT averages rarely pass ±0.6**, so most bars stay under two-thirds full. Stretching the fill (`|value| / 0.6`) is a display change if staging bars look short.
 
