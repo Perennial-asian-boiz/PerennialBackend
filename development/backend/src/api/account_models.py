@@ -85,6 +85,7 @@ notifications = Table(
         "earnings_alerts_enabled", Boolean, nullable=False, server_default=text("true")
     ),
     timestamp(),
+    Column("alerts_seen_at", DateTime(timezone=True)),  # the bell; NULL: never opened
 )
 # Keyed by security, so aliases resolve to one entry (#22 fix packet, change 3).
 # The FK names the pipeline's Column object, so it resolves across registries.
