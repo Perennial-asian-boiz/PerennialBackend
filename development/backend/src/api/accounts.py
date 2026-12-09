@@ -1122,9 +1122,10 @@ def get_notifications(user: UserDep, engine: EngineDep):
     with user_connection(engine, user.id) as connection:
         row = (
             connection.execute(
-                select(tables.notifications).where(
-                    tables.notifications.c.user_id == user.id
-                )
+                select(  # the settings only, never the bell's alerts_seen_at
+                    tables.notifications.c.confidence_score_enabled,
+                    tables.notifications.c.earnings_alerts_enabled,
+                ).where(tables.notifications.c.user_id == user.id)
             )
             .mappings()
             .first()
