@@ -223,7 +223,7 @@ A claim is `{order, text, component, measure, record: {table, id, batch_id}, as_
 A security's yearly figures from SEC EDGAR (S2-04), for the Company Financials table and its chart.
 
 - **Symbol handling and errors:** as `/v1/securities/{symbol}/score`: `404 unknown_security` for an unknown ticker, `422 invalid_request` for an invalid one. `symbol` in the body is the canonical ticker.
-- **What is served:** every fiscal year in the security's newest `fundamentals` batch (up to six), newest first, and that batch's `batch_id`. Only successful imports store rows, so it's the latest good data.
+- **What is served:** each fiscal year in the security's newest `fundamentals` batch (up to six) that holds at least one of the five figures below, newest first, and that batch's `batch_id`. A year with only other line items is left out, and so is the 10-K cover's share count, which is dated after the year end. Only successful imports store rows, so it's the latest good data.
 - **`200` with `"status": "unavailable"`** and `"years": []` when nothing is stored for the security. It's never a `404`.
 - **Headers:** `Cache-Control: no-cache` and an `ETag` that changes with the batch; `If-None-Match` with a matching tag returns `304` with no body. The `read` rate-limit bucket.
 

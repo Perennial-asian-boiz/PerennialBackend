@@ -181,7 +181,10 @@ def shares(plain: Mapping[str, Series], end: date) -> tuple[float | None, str | 
     if covers:
         cover = plain["shares_outstanding"][max(covers)]
         low, high = COVER_RATIO
-        if cover > 0 and (diluted is None or low <= cover / diluted <= high):
+        # A filed diluted count of 0 can't check the cover count, like none at all.
+        if cover > 0 and (
+            diluted is None or diluted <= 0 or low <= cover / diluted <= high
+        ):
             return cover, "current"
     if diluted is not None and diluted > 0:
         return diluted, "diluted"

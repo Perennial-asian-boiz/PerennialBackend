@@ -1,7 +1,10 @@
 """S2-04: a security's yearly SEC EDGAR figures, for GET /v1/securities/{symbol}/financials.
 
-Serves every fiscal year in the security's newest fundamentals batch, newest
-first. Only successful imports store rows, so that batch is the latest good data.
+Serves each fiscal year in the security's newest fundamentals batch that holds
+at least one of the five served figures, newest first. A year holding only other
+line items (the fair value model's inputs, say) would be an empty row, so it is
+left out. Only successful imports store rows, so that batch is the latest good
+data.
 The route reads only the nine fundamentals columns perennial_api is granted
 (decision 113), never concept or row_number.
 
@@ -48,6 +51,9 @@ COLUMNS = (
     "form",
     "filed",
 )
+# Stored under the 10-K's cover date, not a fiscal year end (fair value, decision
+# 123): never a year here.
+COVER_ITEMS = frozenset({"shares_outstanding"})
 YEAR_TOLERANCE_DAYS = 20  # as the fundamentals score's _year_before
 PLACES = 6
 
@@ -131,6 +137,8 @@ def served(conn: Connection, security_id: int) -> tuple[dict[str, Any], str]:
     figures: dict[str, dict[date, Figure]] = {}
     filings: dict[date, tuple[date, str]] = {}
     for row in rows:
+        if row.line_item in COVER_ITEMS:
+            continue
         end = row.fiscal_year_end
         figures.setdefault(row.line_item, {})[end] = (row.value, row.unit)
         filings[end] = max(
@@ -146,7 +154,11 @@ def served(conn: Connection, security_id: int) -> tuple[dict[str, Any], str]:
         else "revenue"
     )
     revenue = figures.get(basis, {})
-    ends = sorted(filings, reverse=True)
+    shown = (basis, *(name for name in SERVED_ITEMS if name != "revenue"))
+    ends = sorted(
+        (end for end in filings if any(end in figures.get(n, {}) for n in shown)),
+        reverse=True,
+    )
     years = []
     for i, end in enumerate(ends):
         prior = ends[i + 1] if i + 1 < len(ends) else None
