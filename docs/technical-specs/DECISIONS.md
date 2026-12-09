@@ -10,6 +10,35 @@ reader can see *why*, not that the decision is final.
 
 ---
 
+## Company About summary: Wikipedia's opening sentence, the 10-K as fallback
+
+**Status:** Proposed (2026-12-08, Company page About card)
+**Date:** 2026-12-08 (decision 126)
+**Code:** `development/backend/src/ingestion/wikipedia_descriptions.py`, `development/backend/src/ingestion/company_summaries.py` (`select_excerpt`, `FallbackDescriptions`, `SELECTOR_VERSION` `s1-12-v4`), `development/backend/src/ingestion/cli.py` (`summaries`)
+
+### Decision
+
+The About card shows one sentence. The `summaries` job asks English Wikipedia first: the company's Wikidata item is found by its SEC CIK (property P5531, never by ticker), and the article's opening sentence is stored, with parenthesized asides (pronunciations, tickers, former names) removed, as "Source: Wikipedia" linked to the article. When there is no single matching item, no English article, or no useful sentence, the 10-K's Item 1 is the fallback, as before.
+
+Selection changes for both sources: instead of the first 2–4 sentences, the excerpt is the first sentence that ends in `.`, `!` or `?`, is at most 400 characters and is not filing boilerplate (the fiscal year, "as used in this report", forward-looking statements, references to other Items, trademarks, websites). A first sentence under 60 characters takes the next useful sentence with it. A single useful sentence is now enough (before, one sentence was "Summary not available").
+
+ED-9 (decision 93 E1 (b)) still clears rows from any other source at the start of a run; "Wikipedia" and "SEC EDGAR" rows are both the run's own, so they sit side by side.
+
+### Why
+
+- **The 10-K's second sentence is often housekeeping.** Apple's stored summary was "The Company designs, manufactures and markets smartphones, ... services. The Company's fiscal year is the 52- or 53-week period that ends on the last Saturday of September. ..." The first sentence is good; the rest isn't About text.
+- **Figma shows one plain line** ("NVIDIA Corporation is an American technology company based in Santa Clara, California, ..."), which is the shape of a Wikipedia opening sentence.
+- **Still no model** (decision 72, ADR 0005): the text is a source's own sentence; only asides in parentheses are removed.
+- **CIK only.** A ticker can match the wrong company; a wrong company is worse than the 10-K fallback.
+
+### Open
+
+- Wikipedia text is CC BY-SA 4.0. The card's "Source: Wikipedia" link to the article is the attribution; check the wording before a public launch.
+- A Wikidata item without P5531 uses the 10-K fallback. Coverage is printed by the run (`with_summary`).
+- Wikipedia can change at any time; the stored sentence is from the last run (`summary_as_of`).
+
+---
+
 ## Insights shows each article's own summary as its description
 
 **Status:** Proposed (2026-12-06, S4-01 Insights design)
@@ -41,12 +70,13 @@ The Insights page shows a short description under each event title and under eac
 
 ### Decision
 
-With S4-01's news events (decision 122), S4-02 and S4-03 no longer use GDELT themes and the sector map. For each company an event names, the events job stores the mean of the `article_sentiment` scores (FinBERT, per article and company) over the event's articles. The read API lists a company as **likely to be hurt** when that mean is -0.2 or below, and as **likely to benefit** at 0.2 or above.
+With S4-01's news events (decision 122), S4-02 and S4-03 no longer use GDELT themes and the sector map. For each company an event names, the events job stores the mean of the `article_sentiment` scores (FinBERT, per article and company) over the event's articles. The read API lists a company as **likely to be hurt** when that mean is -0.2 or below, and as **likely to benefit** at 0.2 or above, when at least 3 of the event's articles are scored for it.
 
 - **A story counts once per company.** Same-outlet copies of one story are averaged first.
 - **The newest score per article row is used**, so a new scorer version is picked up as it catches up.
 - **No scored article means no score**, never a zero. That company is on neither list.
-- **The means are stored; the thresholds are applied when serving.** Changing a threshold needs no rerun.
+- **The means are stored; the thresholds and the 3-article minimum are applied when serving.** Changing one needs no rerun.
+- **A company needs 3 scored articles** (added 2026-12-07). On the first staging batches, a company with 1 or 2 scored articles was usually one named in a market roundup inside a larger story: SanDisk was listed as hurt by the Tesla–SpaceX merger on 2 of its 50 articles. 3 is also the fewest articles an event can have.
 
 ### Why
 

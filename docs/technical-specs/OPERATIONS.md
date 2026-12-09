@@ -169,15 +169,43 @@ Run the production worker from `development/backend`:
 ../../.venv/bin/python -m src.pipeline.scheduler
 ```
 
-The worker performs a recovery/catch-up run on supervisor start, then schedules
-daily at 09:00 America/Los_Angeles. `--test` executes one **live** complete run;
+The worker performs a recovery/catch-up run of the pipeline on supervisor start,
+then schedules three jobs daily, America/Los_Angeles: the pipeline at 09:00,
+GDELT at 09:30 and the sentiment job at 09:45. The sentiment job's last step is
+the news events job (S4-01), so 09:45 schedules both. A platform scheduler that
+runs one job per invocation uses the same times:
+
+```bash
+python -m src.pipeline.scheduler --once                  # 09:00
+python -m src.pipeline.scheduler --once --job gdelt      # 09:30
+python -m src.pipeline.scheduler --once --job sentiment  # 09:45, needs the scorer (below)
+```
+
+A failed sentiment run, or one skipped because another run holds its lock, exits
+1 under `--once` and is a failed job in the daemon, so it alerts like a failed
+pipeline run. That exit code depends only on the weighting. An events step that
+failed, or that hasn't stored a batch for 2 days, doesn't change it; `cli
+health` lists it under `advisories` instead, as `news_events:failed` or
+`news_events:stale`. They are advisories, like GDELT's: the report stays healthy
+and `cli health` still exits 0, so read `advisories` in the monitor if a missed
+events run should page. The API keeps serving the last good events batch until
+it is 7 days old. With `NEWS_EVENTS=false` the step is skipped and neither
+advisory is reported.
+
+The sentiment run starts 45 minutes after the pipeline and reads whichever
+publication is current when it starts. It isn't chained to the pipeline: if the
+09:00 run is late or fails, sentiment uses the previous publication's companies.
+
+`--test` executes one **live** complete run;
 it is not an offline verification option. Use pytest with synthetic collectors
 for offline checks. `src/services/consensus_watchlist/scheduler/cron.py` remains
 the legacy JSON workflow and is not the database production scheduler.
 
-The Sprint 2 Confidence Score isn't in the daily cron (`main()`). For the demo,
-run the one-shot jobs by hand from `development/backend`, in this order, after
-the daily pipeline has published:
+The rest of the Sprint 2 Confidence Score isn't scheduled: `fundamentals`,
+`scores` and `prices` are in neither the daemon nor the list above, so the
+scheduled sentiment run refreshes the sentiment and the events but not the
+score. To refresh the score, run the one-shot jobs by hand from
+`development/backend`, in this order, after the daily pipeline has published:
 
 ```bash
 python -m src.pipeline.scheduler --once --job fundamentals  # needs SEC_USER_AGENT
@@ -232,6 +260,21 @@ HF_HOME=/srv/perennial/hf HF_HUB_OFFLINE=1 python -m src.pipeline.scheduler --on
 
 Keep the revision in step with `MODEL_REVISION` in `article_scorer.py`.
 
+**The events model.** The events step embeds headlines with
+`sentence-transformers/all-MiniLM-L6-v2`, pinned in
+`src/services/events/embedder.py`, through the same transformers install. It is
+about 87 MB. Pre-seed it into the same `HF_HOME`, or the offline run above
+fails the events step with `embedding_unavailable` (the weighting still stores
+its batch, and the run still exits 0):
+
+```bash
+HF_HOME=/srv/perennial/hf python -c "from huggingface_hub import snapshot_download; snapshot_download('sentence-transformers/all-MiniLM-L6-v2', revision='1110a243fdf4706b3f48f1d95db1a4f5529b4d41', allow_patterns=['config.json', 'model.safetensors', 'vocab.txt', 'tokenizer.json', 'tokenizer_config.json', 'special_tokens_map.json'])"
+HF_HOME=/srv/perennial/hf HF_HUB_OFFLINE=1 python -m src.pipeline.scheduler --once --job events
+```
+
+The second line reruns the events step alone and exits 0 only when it stored a
+batch, so it is the check that both the model and the cache are in place.
+
 `--job scores` derives `company_scores` from the latest successful
 `fundamental_scores` and `ticker_sentiment` batches, points `current_scores` at
 it, then derives `score_explanations` for that batch. It exits 0 only when both
@@ -255,9 +298,12 @@ coverage, freshness or lineage rules to make a publication appear current.
 ## S1-12 company summaries (manual, staging only)
 
 Bryan runs this by hand to demo S1-12 on staging (decision 76). It is never
-scheduled and is not part of `run-pipeline`. Descriptions come from SEC EDGAR:
-Item 1 ("Business") of each company's latest 10-K (decisions 89-90). FMP is
-no longer used: the command makes no FMP call and doesn't read `FMP_API_KEY`.
+scheduled and is not part of `run-pipeline`. Descriptions come first from
+English Wikipedia: the opening of the article for the company's Wikidata item,
+found by its SEC CIK (decision 126, 2026-12-08). When there is no such item or
+article, they come from SEC EDGAR: Item 1 ("Business") of each company's latest
+10-K (decisions 89-90). FMP is no longer used: the command makes no FMP call
+and doesn't read `FMP_API_KEY`.
 
 Environment, the same as the worker's:
 - `DATABASE_URL`: the application's importer login (exactly importer
@@ -265,7 +311,8 @@ Environment, the same as the worker's:
   `company_profiles`.
 - `SEC_USER_AGENT`: the contact SEC requires in every request's `User-Agent`,
   the same setting as the fundamentals job. Use a team mailbox, for example
-  `Perennial Research team@<our domain>`. A missing or blank value, or one
+  `Perennial Research team@<our domain>`. The same value is sent as the
+  `User-Agent` to Wikidata and Wikipedia, whose policy also asks for a contact. A missing or blank value, or one
   containing `example.com` (the `.env.example` placeholder), stops the command
   before any request or write. It isn't a credential, but it is never logged.
 
@@ -285,14 +332,19 @@ requests, all with only the `User-Agent` header:
 - 1 to the 10-K's primary document under `www.sec.gov/Archives/edgar/data/`
   when that company has a usable 10-K.
 
-So about 2 per company at most: roughly 341 for 170 companies, and more in
+Then, per company with a CIK, up to 3 Wikimedia requests (spaced at least
+0.2 s apart): a search on `www.wikidata.org/w/api.php` for the item with that
+CIK, the item's English sitelink, and `en.wikipedia.org/api/rest_v1/page/summary/<title>`.
+
+So about 5 per company at most: roughly 850 for 170 companies, and more in
 proportion now that the run covers every profiled security. Requests are
 spaced at least 0.12 s apart (under 8.4 a second; SEC allows 10), so 170
 companies take at least about 41 s plus download time. Every run downloads
 each 10-K again; skipping unchanged filings is a possible follow-up. A run is
-still all-or-nothing and requests aren't retried, so one failed SEC request
-fails the whole run with no summary written: the more companies, the likelier
-a rerun is needed.
+still all-or-nothing: Wikimedia requests are retried on 429 and 5xx, SEC
+requests aren't, and one request that still fails fails the whole run with no
+summary written (a Wikipedia failure never silently switches a company to its
+10-K text). The more companies, the likelier a rerun is needed.
 
 Which filing: the newest `10-K` (by filing date) in the company's recent
 filings, filed within the last 550 days. Amendments (`10-K/A`), `10-KT`,
@@ -303,17 +355,19 @@ have no Item 1 heading and are unavailable too.
 
 Output on stdout:
 - Success, exit 0: `{"members": N, "with_summary": A, "unavailable": B}`. `A`
-  members now have a stored 2–4 sentence excerpt: the first 2–4 sentences of
-  Item 1, with no reading-level limit (removed 2026-11-16; it was grade 16,
-  decision 89). `B` show "Summary not available" (no CIK, no recent 10-K, no
-  Item 1 prose, fewer than two sentences, or no company profile). A rerun with
+  members now have a stored one-sentence excerpt (two when the first is under
+  60 characters): the first useful sentence of the Wikipedia opening, else of
+  Item 1. Boilerplate such as the fiscal year or "as used in this report" is
+  skipped, and there is no reading-level limit (removed 2026-11-16). `B` show
+  "Summary not available" (no CIK, no Wikipedia article and no recent 10-K, no
+  useful sentence, or no company profile). A rerun with
   unchanged filings rewrites nothing. The selector version, the source name
   and the link are part of each row's description digest, so the first run
   after any of them changes re-checks every stored row once, including those
-  stored "unavailable". The selector version changed with the limit's removal
-  (`s1-12-v3`), so the next run re-checks every row.
-- Every run, before its first SEC request, clears every stored summary that
-  came from another source (FMP), members or not, in its own committed step
+  stored "unavailable". The selector version changed to `s1-12-v4` with the
+  one-sentence rule (2026-12-08), so the next run re-checks every row.
+- Every run, before its first request, clears every stored summary that
+  came from another source (FMP; not Wikipedia or SEC EDGAR), members or not, in its own committed step
   (packet ED-9, decision 93 E1 (b)). Those companies show "Summary not
   available" until this run, or a later one, decides them from SEC. The stderr
   coverage line counts them as `cleared_other_source=N`; stdout doesn't.
@@ -326,13 +380,14 @@ Output on stdout:
   before the clear, so that run changes nothing.
 - Exit 2: a configuration or database error (see stderr).
 
-Each stored summary is shown as "Source: SEC EDGAR", linked to the 10-K
-document it came from:
+Each stored summary is shown as "Source: Wikipedia", linked to the article
+(`https://en.wikipedia.org/wiki/<title>`), or "Source: SEC EDGAR", linked to
+the 10-K document it came from:
 `https://www.sec.gov/Archives/edgar/data/<CIK>/<accession number without dashes>/<primary document>`.
 `summary_as_of` stays the time it was stored, not the filing date.
 
-No company text, filing URL, User-Agent or provider response appears in the
-output or logs.
+No company text, filing or article URL, User-Agent or provider response
+appears in the output or logs.
 
 ## M3 database observability plan (Supabase PostgreSQL 17)
 

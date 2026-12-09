@@ -16,7 +16,7 @@ from today's UTC date.
 
 import logging
 from datetime import datetime, timedelta, timezone
-from urllib.parse import urlsplit
+from urllib.parse import quote, unquote, urlsplit
 
 import pytest
 import requests
@@ -103,6 +103,9 @@ class FakeSec:
         self.raise_on = {}  # url prefix -> exception instance
         self.requests = []
         self.clock = clock
+        # Wikidata/Wikipedia for the summaries CLI's WikipediaDescriptions:
+        # cik -> (qid, title, extract). No entry: Wikidata has no item.
+        self.wiki = {}
 
     def get(self, url, params=None, headers=None, timeout=None, stream=False):
         assert stream and timeout
@@ -112,6 +115,25 @@ class FakeSec:
         for prefix, exc in self.raise_on.items():
             if url.startswith(prefix):
                 raise exc
+        if url == "https://www.wikidata.org/w/api.php":
+            return self._wikidata(params or {})
+        if url.startswith("https://en.wikipedia.org/api/rest_v1/page/summary/"):
+            title = unquote(url.rsplit("/", 1)[1]).replace("_", " ")
+            for qid, known, extract in self.wiki.values():
+                if known == title:
+                    page = "https://en.wikipedia.org/wiki/" + quote(
+                        title.replace(" ", "_"), safe=""
+                    )
+                    return FakeResponse(
+                        200,
+                        {
+                            "type": "standard",
+                            "title": title,
+                            "extract": extract,
+                            "content_urls": {"desktop": {"page": page}},
+                        },
+                    )
+            return FakeResponse(404, {"type": "not_found"})
         if url == MAP_URL:
             if self.map_answer is not None:
                 return self.map_answer
@@ -134,6 +156,22 @@ class FakeSec:
         return (
             value if isinstance(value, FakeResponse) else FakeResponse(200, raw=value)
         )
+
+    def _wikidata(self, params):
+        if params.get("action") == "query":
+            wanted = params["srsearch"].split("=", 1)[1].split("|", 1)[0]
+            hits = [
+                {"ns": 0, "title": qid}
+                for cik, (qid, _, _) in self.wiki.items()
+                if f"{cik:010d}" == wanted
+            ]
+            return FakeResponse(200, {"query": {"search": hits}})
+        qid = params["ids"]
+        for known, title, _ in self.wiki.values():
+            if known == qid:
+                sitelinks = {"enwiki": {"site": "enwiki", "title": title}}
+                return FakeResponse(200, {"entities": {qid: {"sitelinks": sitelinks}}})
+        return FakeResponse(200, {"entities": {qid: {"sitelinks": {}}}})
 
     def urls(self):
         return [r[0] for r in self.requests]
@@ -837,14 +875,15 @@ def test_undecodable_bytes_drop_only_their_block():
     assert text == "\n\n".join([PROSE[0], *PROSE[2:]])
 
 
-def test_the_jobs_selection_takes_a_verbatim_window_of_it():
+def test_the_jobs_selection_takes_a_verbatim_excerpt_of_it():
     from src.ingestion.company_summaries import select_excerpt
 
     fake = FakeSec()
     company(fake, "ZZAA", 111)
     description = adapter(fake, {"ZZAA": 111}).fetch("ZZAA")
     excerpt = select_excerpt(description.text)
-    assert excerpt is not None and excerpt.text == " ".join(PROSE)
+    # PROSE's sentences are short, so the first one takes the next (s1-12-v4).
+    assert excerpt is not None and excerpt.text == " ".join(PROSE[:2])
 
 
 # ── ED-7 and ED-10: requests, pacing, headers, hosts, logs ──
@@ -963,7 +1002,7 @@ def test_the_job_stores_a_verbatim_excerpt_credited_to_sec_edgar(engine):
     assert (result.with_summary, result.unavailable) == (1, 1)
     row = _stored(engine, "ZZAA")
     assert row["summary_status"] == "ok"
-    assert row["summary"] == " ".join(PROSE)
+    assert row["summary"] == " ".join(PROSE[:2])
     assert (row["summary_source_name"], row["summary_source_url"]) == (
         "SEC EDGAR",
         doc_url(111),

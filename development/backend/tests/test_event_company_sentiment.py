@@ -233,16 +233,17 @@ def test_the_batch_names_the_rule_version(seeded):
 def test_ac1_hurt_lists_the_named_companies_with_unfavourable_coverage(seeded, api, at_now):  # noqa: F811
     ingest(seeded, {"AMD": SHARED, "INTC": SHARED, "NVDA": CEO})
     scores = {("AMD", a.headline): 0.6 for a in SHARED}
-    scores |= {("INTC", SHARED[0].headline): -0.9, ("INTC", SHARED[1].headline): -0.3}
+    scores |= {("INTC", a.headline): s for a, s in zip(SHARED, (-0.9, -0.3, -0.6))}
     scores |= {("NVDA", a.headline): -0.7 for a in CEO}
     score_articles(seeded, scores)
     derive(seeded)
     body = get(api)
     assert (body["favourable_at"], body["unfavourable_at"]) == (0.2, -0.2)
+    assert body["company_min_articles"] == 3
     by_title = {e["title"]: e["companies"] for e in body["events"]}
     assert by_title[SHARED[0].headline] == {
         "status": "ok",
-        "hurt": [{"ticker": "INTC", "name": NAMES["INTC"], "articles": 2, "score": -0.6}],
+        "hurt": [{"ticker": "INTC", "name": NAMES["INTC"], "articles": 3, "score": -0.6}],
         "benefit": [{"ticker": "AMD", "name": NAMES["AMD"], "articles": 3, "score": 0.6}],
     }
     assert by_title[CEO[0].headline] == {
@@ -281,6 +282,46 @@ def test_the_thresholds_are_inclusive_and_the_middle_is_on_neither_list(seeded, 
 
 
 @pytest.mark.db
+@pytest.mark.parametrize("scored, listed", [(1, []), (2, []), (3, ["INTC"])])
+def test_a_company_needs_three_scored_articles_to_be_listed(seeded, api, at_now, scored, listed):  # noqa: F811
+    """One or two articles are one writer's wording, however strong the score."""
+    ingest(seeded, {"AMD": SHARED, "INTC": SHARED})
+    scores = {("AMD", a.headline): 0.0 for a in SHARED}
+    scores |= {("INTC", a.headline): -0.9 for a in SHARED[:scored]}
+    score_articles(seeded, scores)
+    stored = sentiment_of(seeded, derive(seeded))[SHARED[0].headline]
+    assert {"symbol": "INTC", "articles": scored, "score": -0.9} in stored  # stored either way
+    companies = get(api)["events"][0]["companies"]
+    assert [c["ticker"] for c in companies["hurt"]] == listed
+    assert companies["benefit"] == []
+
+
+@pytest.mark.db
+def test_changing_the_minimum_changes_the_etag_so_a_cached_body_is_refetched(seeded, api, at_now, monkeypatch):  # noqa: F811
+    ingest(seeded, {"AMD": SHARED, "INTC": SHARED})
+    score_articles(seeded, {("INTC", a.headline): -0.9 for a in SHARED[:2]})
+    derive(seeded)
+    first = api.get("/v1/insights/events")
+    assert first.json()["events"][0]["companies"]["hurt"] == []
+    monkeypatch.setattr(insights, "COMPANY_MIN_ARTICLES", 2)
+    second = api.get("/v1/insights/events", headers={"If-None-Match": first.headers["etag"]})
+    assert second.status_code == 200 and second.headers["etag"] != first.headers["etag"]
+    assert [c["ticker"] for c in second.json()["events"][0]["companies"]["hurt"]] == ["INTC"]
+
+
+def test_the_minimum_applies_to_both_lists_when_serving():
+    stored = [
+        {"symbol": "ZZA", "articles": 2, "score": 0.9},
+        {"symbol": "ZZB", "articles": 3, "score": 0.9},
+        {"symbol": "ZZC", "articles": 2, "score": -0.9},
+        {"symbol": "ZZD", "articles": 3, "score": -0.9},
+    ]
+    listed = insights._companies(stored, {})
+    assert [c["ticker"] for c in listed["benefit"]] == ["ZZB"]
+    assert [c["ticker"] for c in listed["hurt"]] == ["ZZD"]
+
+
+@pytest.mark.db
 def test_ac4_an_event_with_no_scored_company_lists_none(seeded, api, at_now):  # noqa: F811
     ingest(seeded, {"NVDA": CEO})
     derive(seeded)
@@ -312,5 +353,5 @@ def test_api_md_documents_the_lists():
     from test_read_api import REPO
 
     content = (REPO / "docs" / "technical-specs" / "API.md").read_text()
-    for term in ("`companies`", "not_calculated", "unfavourable_at", "company-sentiment-v1", "On watchlist"):
+    for term in ("`companies`", "not_calculated", "unfavourable_at", "company_min_articles", "company-sentiment-v1", "On watchlist"):
         assert term in content, term

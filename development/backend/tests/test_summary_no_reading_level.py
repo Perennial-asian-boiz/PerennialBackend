@@ -59,18 +59,18 @@ def test_there_is_no_max_grade():
     assert not hasattr(cs(), "MAX_GRADE")
 
 
-def test_a_window_above_grade_16_is_selected_verbatim():
+def test_a_sentence_above_grade_16_is_selected_verbatim():
     excerpt = cs().select_excerpt(joined(TOO_HARD))
     assert excerpt is not None
-    assert excerpt.text == joined(TOO_HARD)
-    assert float(excerpt.grade) > 16.0
+    assert excerpt.text == TOO_HARD[0]
+    assert float(excerpt.grade) > 13.0  # above grade 8 and 13, the older limits
 
 
-def test_the_opening_window_wins_over_an_easier_later_one():
-    """Under a limit, TOO_HARD at the start pushed the window to a later start."""
+def test_the_opening_sentence_wins_over_an_easier_later_one():
+    """Under a limit, TOO_HARD at the start pushed the excerpt to a later start."""
     excerpt = cs().select_excerpt(joined(TOO_HARD + MID))
     assert excerpt is not None
-    assert excerpt.text == joined(TOO_HARD + MID[:2])
+    assert excerpt.text == TOO_HARD[0]
 
 
 @pytest.mark.parametrize("grade", [-50.0, 16.01, 400.0])
@@ -79,7 +79,7 @@ def test_any_grade_is_selected(monkeypatch, grade):
 
     monkeypatch.setattr(textstat, "flesch_kincaid_grade", lambda _text: grade)
     excerpt = cs().select_excerpt(joined(MID))
-    assert excerpt is not None and excerpt.text == joined(MID)
+    assert excerpt is not None and excerpt.text == MID[0]
     assert float(excerpt.grade) == grade
 
 
@@ -98,7 +98,7 @@ def test_the_stored_grade_fits_the_column(engine, monkeypatch, grade, kept):
     result = run(engine, FakeAdapter({"ZZFIT": joined(TOO_HARD)}), symbols)
     assert result.succeeded
     row = stored(engine, "ZZFIT")
-    assert row["summary_status"] == "ok" and row["summary"] == joined(TOO_HARD)
+    assert row["summary_status"] == "ok" and row["summary"] == TOO_HARD[0]
     assert float(row["summary_grade"]) == pytest.approx(kept)
 
 
@@ -106,7 +106,7 @@ def test_the_stored_grade_fits_the_column(engine, monkeypatch, grade, kept):
 
 
 def test_the_selector_version_is_bumped():
-    assert cs().SELECTOR_VERSION == "s1-12-v3"
+    assert cs().SELECTOR_VERSION == "s1-12-v4"
 
 
 def old_digest(description):
@@ -145,7 +145,7 @@ def test_a_row_stored_unavailable_under_grade_16_becomes_ok_on_the_next_run(engi
     assert adapter.calls == ["ZZHARD"]  # the run's one fetch, nothing extra
     row = stored(engine, "ZZHARD")
     assert row["summary_status"] == "ok"
-    assert row["summary"] == description  # verbatim
+    assert row["summary"] == TOO_HARD[0]  # verbatim
     assert (row["summary_source_name"], row["summary_source_url"]) == (SOURCE, URL)
     assert (
         abs(float(row["summary_grade"]) - textstat.flesch_kincaid_grade(row["summary"]))

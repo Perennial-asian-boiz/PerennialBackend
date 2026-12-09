@@ -626,6 +626,35 @@ def _claims(explained: Any, security_id: int) -> list[dict[str, Any]]:
         raise APIError(500, "internal_error", "request failed") from None
 
 
+def current_confidence_scores(
+    conn: Connection, security_ids: list[int]
+) -> dict[int, float]:
+    """The dashboard's current scores, in one query for both published buckets.
+
+    Use the same production pointer and validation as the company score route;
+    publication-carried scores may be absent or belong to an older run.
+    """
+    if not security_ids:
+        return {}
+    cs, pointer = m.company_scores, m.current_scores
+    rows = conn.execute(
+        select(*(cs.c[name] for name in SCORE_COLUMNS))
+        .select_from(cs.join(pointer, pointer.c.batch_id == cs.c.batch_id))
+        .where(
+            pointer.c.channel == CHANNEL,
+            cs.c.security_id.in_(security_ids),
+            cs.c.status == "ok",
+        )
+    ).all()
+    result = {}
+    for row in rows:
+        _components(row, row.security_id)
+        value = _number(row.score)
+        if value is not None:
+            result[int(row.security_id)] = value
+    return result
+
+
 def _score(conn: Connection, security_id: int) -> tuple[dict[str, Any], str]:
     """(score and explanation, ETag) through current_scores, explicit columns only.
 

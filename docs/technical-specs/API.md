@@ -48,6 +48,8 @@ Buckets and order are `watchlist-v5`'s, with the public float in place of the ma
 
 The dashboard's `GET /api/watchlist` rows carry the same size as `public_float` and `public_float_as_of`, plus `size_caution`: true when the record has any `size_flags`. A row's "Watch" still comes from `warnings` alone. Before `watchlist-v6` the three are `null`, `null` and `false`.
 
+In publication mode, each dashboard row's `confidence_score` comes from the same `current_scores['production']` batch and validation as `GET /v1/securities/{symbol}/score`. Both buckets are enriched in one bulk query without changing publication membership or rank. Missing or unavailable current scores remain `null`; a score carried in an older publication is never a fallback. Fixture mode is unchanged.
+
 ### The `publication` object
 
 Every field comes from immutable data: the `publications` row, its quality event and its at most one `degraded` event. Fields are whitelisted, so a new key in an event never reaches the API without a v1 change.
@@ -439,14 +441,14 @@ The route reads only `ticker_sentiment(id, batch_id, security_id, tallied_on)`, 
 
 ## `GET /v1/insights/events`
 
-This week's top company news events for the Insights page (S4-01). The nightly events job (`src/services/events/job.py`, rule `events-v1`) groups the last 7 days of Finnhub company news into events and stores them as one `news_events` batch, which names the `news_articles` batch it read in `run_dependencies`.
+This week's top company news events for the Insights page (S4-01). The daily events job (`src/services/events/job.py`, rule `events-v1`), the last step of the scheduled sentiment run, groups the last 7 days of Finnhub company news into events and stores them as one `news_events` batch, which names the `news_articles` batch it read in `run_dependencies`.
 
 - **Which events:** the newest `news_events` batch (only successful runs store one), its first 5 by rank. Events rank by distinct outlets (as Finnhub names them), then articles, then the newest article. An event needs at least 3 articles from 2 outlets; roundups tagged to more than 4 companies never count. There is no filler: fewer qualifying events means fewer in the list.
 - **Each event:** `title` is one of its articles' headlines, word for word, and `title_url` that article's link. `symbols` are the tickers its articles are stored for, `article_count` / `outlet_count` its counts, `first_published_at` / `last_published_at` its date range (at most 2 days apart), and `articles` its stories oldest first (`headline`, `outlet`, `url`, `published_at`, `summary`). `description` is the title article's `summary`, word for word, or `null` when it has none; each article's `summary` is its own, as Finnhub stores it (decision 125). Nothing is generated.
 - **Companies likely to be hurt or to benefit (S4-03, S4-02):** each event's `companies` lists the companies it names whose coverage in its own articles is unfavourable (`hurt`) or favourable (`benefit`).
-  - The events job stores, for every ticker in `symbols`, the mean `article_sentiment` score over the event's articles scored for that company (rule `company-sentiment-v1`). A company is `hurt` at `unfavourable_at` (-0.2) or below and in `benefit` at `favourable_at` (0.2) or above.
+  - The events job stores, for every ticker in `symbols`, the mean `article_sentiment` score over the event's articles scored for that company (rule `company-sentiment-v1`). A company is `hurt` at `unfavourable_at` (-0.2) or below and in `benefit` at `favourable_at` (0.2) or above, when at least `company_min_articles` (3) of the event's articles are scored for it.
   - Each entry has `ticker`, `name`, `articles` (how many of the event's articles are scored for it) and `score` (that mean, -1 to 1). `hurt` is most unfavourable first, `benefit` most favourable first.
-  - A company has one average per event, so it's never on both lists. One in between, or with no scored article, is on neither. Both lists may be empty; the page then shows "No companies identified". No company is added that the articles don't name.
+  - A company has one average per event, so it's never on both lists. One in between, or with fewer than 3 scored articles, is on neither. Both lists may be empty; the page then shows "No companies identified". No company is added that the articles don't name.
   - `"status": "not_calculated"` with empty lists for an event stored before migration 0031.
   - The user's own watchlist isn't read here, so the body is the same for everyone. The page marks a row "On watchlist" from `GET /v1/me/watchlist`.
 - **Freshness:** `as_of` is when the batch was built. `"stale": true` once it is more than 48 hours old (the page shows a notice). After 7 days, `"status": "unavailable", "reason": "expired"` with no events; with no batch at all, `"reason": "no_run"`. A newest batch with no event is `"status": "ok"` with `"events": []`, never the week before.
@@ -455,7 +457,7 @@ This week's top company news events for the Insights page (S4-01). The nightly e
 ```json
 {"api_version": "v1", "status": "ok", "reason": null, "as_of": "2026-12-07T17:31:02+00:00",
  "stale": false, "rule_version": "events-v1", "window_days": 7, "limit": 5,
- "favourable_at": 0.2, "unfavourable_at": -0.2,
+ "favourable_at": 0.2, "unfavourable_at": -0.2, "company_min_articles": 3,
  "events": [{"rank": 1, "title": "Nvidia board ousts CEO Jensen Huang",
              "title_url": "https://finnhub.io/api/news?id=123",
              "description": "Nvidia's board voted to remove Jensen Huang as chief executive...",

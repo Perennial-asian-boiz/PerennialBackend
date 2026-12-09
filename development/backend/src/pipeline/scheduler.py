@@ -11,15 +11,19 @@ Production (roadmap M3): a platform scheduler runs one job per invocation,
     python -m src.pipeline.scheduler --once --job events
     python -m src.pipeline.scheduler --once --job fair_values
 
-at 09:00 America/Los_Angeles (pipeline) and 09:30 (GDELT) on trading days. The
-exit code is the success signal: 0 when the job completed, 1 otherwise,
-including when another run already holds the pipeline lock, so a skipped
-overlapping run alerts instead of passing as success. Missed runs and missed
-publications are reported by `cli health` (pipeline:missed_run,
-publication:missed).
+at 09:00 America/Los_Angeles (pipeline), 09:30 (GDELT) and 09:45 (sentiment,
+whose last step is the events job) on trading days. The exit code is the success
+signal: 0 when the job completed, 1 otherwise, including when another run
+already holds the pipeline lock, so a skipped overlapping run alerts instead of
+passing as success. Missed runs and missed publications are reported by
+`cli health` (pipeline:missed_run, publication:missed).
+
+`--job sentiment` exits by its weighting alone, so an events step that failed or
+never ran doesn't change its exit code. `cli health` reports that as an advisory
+(news_events:failed, news_events:stale).
 
 Without --once this starts the legacy supervised APScheduler daemon, kept until
-the platform scheduler is cut over. --test executes one complete LIVE run, not
+the platform scheduler is cut over. It schedules the same three jobs daily. --test executes one complete LIVE run, not
 an offline test.
 
 Every stage uses the shared collectors and importer; publication occurs only
@@ -80,6 +84,25 @@ def run_full_pipeline(settings: Settings | None = None) -> int | None:
     return None
 
 
+class SentimentRunFailed(RuntimeError):
+    """Safe failure passed to scheduler executors and their event listeners."""
+
+    def __init__(self) -> None:
+        super().__init__("sentiment run failed")
+
+
+def run_sentiment_job(settings: Settings | None = None) -> None:
+    """The daemon's daily sentiment run; its last step is the events job.
+
+    The job logs its own failure and returns an exit code. A non-zero code
+    (including a run skipped because another holds the lock) is raised here,
+    outside any handler, so the scheduler records a failed job like the
+    pipeline's instead of a success.
+    """
+    if run_once("sentiment", settings) != 0:
+        raise SentimentRunFailed()
+
+
 def run_once(job: str = "pipeline", settings: Settings | None = None) -> int:
     """Run one scheduled job and return its process exit code."""
     if job == "pipeline":
@@ -113,7 +136,7 @@ def run_once(job: str = "pipeline", settings: Settings | None = None) -> int:
         from src.services.prices.job import run_once as run_prices_once
 
         return run_prices_once(settings)
-    if job == "events":  # S4-01: this week's news grouped into events (by hand)
+    if job == "events":  # S4-01: the events step alone, to rerun it by hand
         from src.services.events.job import run_once as run_events_once
 
         return run_events_once(settings)
@@ -178,6 +201,17 @@ def main() -> None:
         run_gdelt_job,
         CronTrigger(hour=9, minute=30, timezone="America/Los_Angeles"),
         id="gdelt_daily",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+        misfire_grace_time=3600,
+    )
+    # After the pipeline, so the news is collected for the day's publication.
+    # Sentiment's last step is the events job (S4-01), so this schedules both.
+    scheduler.add_job(
+        partial(run_sentiment_job, settings),
+        CronTrigger(hour=9, minute=45, timezone="America/Los_Angeles"),
+        id="sentiment_daily",
         replace_existing=True,
         max_instances=1,
         coalesce=True,
