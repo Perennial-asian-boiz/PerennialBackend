@@ -14,7 +14,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import select
 from sqlalchemy.engine import Engine
 
-from src.api import market_status, price, read
+from src.api import alerts, market_status, price, read
 from src.api.accounts import get_engine, router
 from src.api.dashboard import (
     DashboardResponse,
@@ -79,6 +79,7 @@ def create_app(*, api_role: str = "perennial_api") -> FastAPI:
         expose_headers=["Retry-After"],  # a 429's hint, readable cross-origin
     )
     app.include_router(router, prefix="/v1")  # decision 17
+    app.include_router(alerts.router, prefix="/v1")  # the notification bell
     app.include_router(read.router)  # already carries /v1
     read.install(app, read.RateLimitConfig.from_environ(os.environ))
     app.add_exception_handler(AuthProviderError, provider_error)

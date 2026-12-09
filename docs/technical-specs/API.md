@@ -520,6 +520,17 @@ Closed (a Saturday):
 - **Caching:** `Cache-Control: public, max-age=N`, where N is the whole seconds until the next open or close, at most 15 and at least 1. A cached answer never spans a transition, so a client polling every 30 seconds sees a change within 45.
 - **Errors:** only `429 rate_limited`, from the `read` bucket.
 
+## `GET /v1/me/alerts` and `POST /v1/me/alerts/seen`
+
+The notification bell. Signed in only (`401` without a session); the `session` bucket.
+
+- **`GET`** answers `200` with `{"alerts": [...], "unread": n}`, newest first, at most 20. Each alert is
+  `{"id": "confidence_score:AAPL:42", "kind": "confidence_score", "ticker": "AAPL", "name": "Apple Inc.", "previous": 62.0, "current": 70.5, "at": "<ISO 8601>"}`.
+- **What makes an alert:** a company on the user's watchlist whose Confidence Score moved by **5 points or more** between two of its consecutive scored runs, both `ok`. Only the last 30 `company_scores` batches up to the one `current_scores['production']` names are read, so a batch not yet promoted never shows. `at` is the newer batch's `imported_at`. Nothing is stored per alert: the list is worked out on each request.
+- **`unread`** counts the alerts newer than the user's last `POST /v1/me/alerts/seen` (`app.notifications.alerts_seen_at`, migration 0033), or all of them before the first.
+- **The Settings switches:** with `confidence_score_enabled` off, the answer is `{"alerts": [], "unread": 0}`. Earnings alerts have no data source yet, so `earnings_alerts_enabled` changes nothing today.
+- **`POST /v1/me/alerts/seen`** answers `204` and sets `alerts_seen_at` to now, creating the user's settings row with both switches on if there is none. It never changes the switches.
+
 ## Rate limiting
 
 Every route above is limited per client, before any other work: a limited request opens no database transaction. Each request costs one token, including `304` responses and `404` and `422` errors.
