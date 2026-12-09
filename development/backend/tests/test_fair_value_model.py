@@ -143,6 +143,12 @@ def test_the_cover_page_count_is_used_only_when_current_and_plausible(cover, cou
     assert (record["shares"], record["share_basis"]) == (count, basis)
 
 
+def test_a_zero_diluted_count_never_divides_and_the_cover_count_is_used():
+    zero = series([100, 100, 100, 0], unit="shares")
+    record = value_security("ZZFV", company(diluted_shares=zero))
+    assert (record["shares"], record["share_basis"]) == (95, "current")
+
+
 def test_growth_is_capped_and_never_negative():
     fast = value_security("ZZFV", company(revenue=series([100, 200, 400, 800])))
     shrinking = value_security("ZZFV", company(revenue=series([1331, 1210, 1100, 1000])))

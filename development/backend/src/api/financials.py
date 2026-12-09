@@ -48,6 +48,9 @@ COLUMNS = (
     "form",
     "filed",
 )
+# Stored under the 10-K's cover date, not a fiscal year end (fair value, decision
+# 123): never a year here.
+COVER_ITEMS = frozenset({"shares_outstanding"})
 YEAR_TOLERANCE_DAYS = 20  # as the fundamentals score's _year_before
 PLACES = 6
 
@@ -131,6 +134,8 @@ def served(conn: Connection, security_id: int) -> tuple[dict[str, Any], str]:
     figures: dict[str, dict[date, Figure]] = {}
     filings: dict[date, tuple[date, str]] = {}
     for row in rows:
+        if row.line_item in COVER_ITEMS:
+            continue
         end = row.fiscal_year_end
         figures.setdefault(row.line_item, {})[end] = (row.value, row.unit)
         filings[end] = max(

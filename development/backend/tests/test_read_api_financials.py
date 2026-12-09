@@ -126,6 +126,21 @@ def test_the_newest_batch_is_served_and_older_rows_are_not_mixed_in(engine, api)
 
 
 @pytest.mark.db
+def test_the_cover_page_share_count_is_not_a_fiscal_year(engine, api):  # noqa: F811
+    # Since fair value (decision 123) the batch holds the 10-K cover's share count
+    # under the cover date, which is after the fiscal year end and is no year.
+    rows = [
+        ("2025-12-31", "revenue", 1100, "USD", "10-K", "2026-02-20"),
+        ("2024-12-31", "revenue", 1000, "USD", "10-K", "2025-02-20"),
+        ("2026-02-13", "shares_outstanding", 95, "shares", "10-K", "2026-02-20"),
+    ]
+    stored(engine, "ZZCV", rows)
+    years = get(api, "ZZCV").json()["years"]
+    assert [y["fiscal_year_end"] for y in years] == ["2025-12-31", "2024-12-31"]
+    assert years[0]["revenue_growth"] == 0.1
+
+
+@pytest.mark.db
 def test_another_securitys_batch_is_never_served(engine, api):  # noqa: F811
     own = stored(engine, "ZZFA", FIXTURE["ZZFA"]["rows"])
     stored(engine, "ZZFM", FIXTURE["ZZFM"]["rows"])  # newer, but not ZZFA's
