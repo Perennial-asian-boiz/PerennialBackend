@@ -205,6 +205,10 @@ ENVELOPE_KEYS.update(
         "fundamental_scores_batch_id",
         "ticker_sentiment_batch_id",
         "watchlist_publication_id",
+        "news_events_batch_id",  # exposure-v1
+        "event_exposure_version",
+        "event_exposure_status",  # ok, empty, expired or no_run
+        "event_exposure_count",
         "universe",
         "scored",
         "unavailable_count",

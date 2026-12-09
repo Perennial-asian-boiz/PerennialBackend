@@ -36,7 +36,7 @@ from test_scores_schema import _batch, _insert
 from src.api import insights
 from src.db import models
 from src.ingestion.schemas import NewsEvent
-from src.services.events import grouping, job
+from src.services.events import exposure, grouping, job
 
 # One story stored for both companies: good news for AMD, bad news for Intel.
 SHARED = [
@@ -303,7 +303,7 @@ def test_changing_the_minimum_changes_the_etag_so_a_cached_body_is_refetched(see
     derive(seeded)
     first = api.get("/v1/insights/events")
     assert first.json()["events"][0]["companies"]["hurt"] == []
-    monkeypatch.setattr(insights, "COMPANY_MIN_ARTICLES", 2)
+    monkeypatch.setattr(exposure, "COMPANY_MIN_ARTICLES", 2)
     second = api.get("/v1/insights/events", headers={"If-None-Match": first.headers["etag"]})
     assert second.status_code == 200 and second.headers["etag"] != first.headers["etag"]
     assert [c["ticker"] for c in second.json()["events"][0]["companies"]["hurt"]] == ["INTC"]

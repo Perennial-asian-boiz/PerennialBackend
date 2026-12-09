@@ -10,6 +10,37 @@ reader can see *why*, not that the decision is final.
 
 ---
 
+## Event exposure: the mean of a company's Insights averages (exposure-v1)
+
+**Status:** Proposed (2026-12-09, Company page Score Breakdown)
+**Date:** 2026-12-09 (decision 127)
+**Code:** `development/backend/src/services/events/exposure.py` (`side`, `exposures`), `development/backend/src/services/scores/job.py` (`read_event_exposure`, `score_record`), `development/backend/src/services/scores/scoring.py` (`normalize_exposure`)
+
+### Decision
+
+The Confidence Score's third component, event exposure (15%, always missing until now), is filled from the Insights events (decisions 122 and 124):
+
+- **Which events count:** only the ones the Insights page shows (the top 5 of the newest successful `news_events` batch) and only where the company is **listed**, as hurt (average -0.2 or below) or as benefiting (0.2 or above) with at least 3 scored articles. The listing rule lives in `exposure.py` and the API's Insights route uses the same function, so the page and the score can't disagree.
+- **The value:** the plain mean of those per-event averages, each event counting once, to 0.0001. On 0-100 it is `(value + 1) x 50`, to 0.1, as sentiment (rule 1). -0.2 is 40.0 and +0.2 is 60.0.
+- **Missing, never neutral (rule 4):** a company no shown event lists, everyone when there is no `news_events` run, and everyone once the events were built more than 7 days before the scores run (the Insights expiry). The weight is redistributed as before.
+- **Lineage:** the scores run names the `news_events` batch in `run_dependencies` and its envelope (`news_events_batch_id`, `event_exposure_version`, `event_exposure_status` ok/empty/expired/no_run, `event_exposure_count`). The component cites no single record (it averages several events): `input_as_of` is the events' `built_at` UTC date, `input_version` `exposure-v1`, `record_id` NULL.
+- **Display (frontend):** the bar's fill is the strength `|value|` (a 5% floor), coloured by direction: red at -0.2 or below, yellow in between, green at 0.2 or above. A strongly negative company shows a long red bar, not an empty one.
+
+### Why
+
+- **It is what users already see.** Counting only listed events means every number in the average is one on the Insights page.
+- **Each event counts once.** An average of averages keeps one heavily covered story from drowning out the others; the 3-article minimum already keeps single-article noise out.
+- **No migration or new grants.** `company_scores` has carried `event_exposure_*` columns since 0018, and the importer reads every table.
+- **Rule 2 still holds:** with event exposure present, sentiment's effective weight drops to 0.25.
+
+### Open
+
+- **The scores job isn't scheduled.** Exposure is only as fresh as the last `--job scores` run; running it after the daily events step would keep it current.
+- **A company in a single listed event can't be yellow**; yellow only comes from mixed events.
+- **FinBERT averages rarely pass ±0.6**, so most bars stay under two-thirds full. Stretching the fill (`|value| / 0.6`) is a display change if staging bars look short.
+
+---
+
 ## Company About summary: Wikipedia's opening sentence, the 10-K as fallback
 
 **Status:** Proposed (2026-12-08, Company page About card)
@@ -633,7 +664,8 @@ Code: `src/services/scores/scoring.py` (the blend) and
 
 - **Weights:** fundamentals 0.60, sentiment 0.25, event exposure 0.15,
   stored with every scores batch as `score_version` `score-v1`.
-- **Event exposure is always missing in v1.** Its weight is redistributed
+- **Event exposure was always missing in v1** until decision 127 (exposure-v1)
+  filled it from the Insights events. When missing, its weight is redistributed
   over the present components (rule 4), never filled with a neutral 50.
 - **Sufficiency:** a score needs fundamentals plus at least one other
   component. Without fundamentals it is `unavailable` (`no_fundamentals`);
@@ -673,8 +705,8 @@ Code: `src/services/scores/scoring.py` (the blend) and
 ### Open questions for the team
 
 - Are 60 / 25 / 15 the right weights? They are a starting point, not a result.
-- How is event exposure converted to 0–100? Article volume, GDELT tone,
-  event-type severity, or some mix — undecided.
+- How is event exposure converted to 0–100? Answered by decision 127
+  (exposure-v1): the mean of the company's Insights averages, `(s + 1) * 50`.
 - What validates the score? Rank correlation against the Piotroski F-Score
   across the candidate list is the cheapest option: it is computable from data
   the fetchers already pull, it is publishable in the M5 writeup, and the

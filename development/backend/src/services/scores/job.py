@@ -7,13 +7,22 @@ Two derived ingestion runs, each writing an immutable batch
 
 * company_scores: score-v1 (scoring.blend) over the latest successful
   fundamental_scores batch and, when there is one, the latest successful
-  ticker_sentiment batch, both named in run_dependencies. One row per security
+  ticker_sentiment batch, both named in run_dependencies, and the latest
+  successful news_events batch for event exposure (exposure-v1), named there
+  too. One row per security
   in the fundamentals batch. ticker_sentiment is PR #85's table plus
   model_version (decision 108): a row with a NULL value (nothing counted), or
   no row, is missing sentiment. recommended is judged against the current
   production watchlist publication, whose id every row stores. Then
   current_scores['production'] points at the batch; the API reads scores only
   through it.
+* Event exposure: the mean of a company's averages over the events the
+  Insights page shows and lists it on (exposure.exposures), as 0-100 by
+  (value + 1) x 50. It is missing for a company no shown event lists, for
+  everyone when there is no news_events run, and for everyone once the events
+  were built longer than EXPIRE_AFTER (7 days) before the run. It cites no
+  single record (it averages several events): its as-of is the events' built_at
+  UTC date and its version exposure-v1.
 * score_explanations: explain-v2 over the pointer's scores batch (named in
   run_dependencies), one row per score row. A stored explanation for the same
   score row with an equal input digest is carried forward (S2-03 AC4); the
@@ -31,7 +40,7 @@ ids means a new publication or a new score version is never missed.
 import logging
 import sys
 from collections.abc import Callable, Mapping, Sequence
-from datetime import date, timezone
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from typing import Any
 
@@ -43,12 +52,14 @@ from src.db.queries import batch_rows, latest_successful_run
 from src.ingestion.diagnostics import exception_diagnostics
 from src.ingestion.importer import CollectionOutcome, ImportResult, import_collection
 from src.pipeline.lifecycle import begin_run, heartbeat_worker, source_lock
+from src.services.events import exposure as exposure_module
 from src.services.scores import explain as explain_module
 from src.services.scores import scoring
 
 logger = logging.getLogger(__name__)
 
 FUNDAMENTALS, SENTIMENT = "fundamental_scores", "ticker_sentiment"
+EVENTS = "news_events"
 SCORES, EXPLANATIONS = "company_scores", "score_explanations"
 CHANNEL = "production"
 RECOMMENDED_AT = Decimal("60")
@@ -99,6 +110,34 @@ def read_ticker_sentiment(conn: Connection, batch_id: int) -> dict[int, dict[str
 # ── JOB-2: derive_scores ─────────────────────────────────
 
 
+# ── event exposure reader ────────────────────────────────
+
+
+def read_event_exposure(
+    conn: Connection, batch_id: int, now: datetime
+) -> tuple[dict[str, exposure_module.Exposure], date | None, str]:
+    """({symbol: Exposure}, as-of date, status) from one news_events batch.
+
+    status is "ok", "empty" (the batch lists no event) or "expired" (built
+    longer than EXPIRE_AFTER before `now`); only "ok" gives exposures.
+    """
+    e = m.news_events
+    rows = conn.execute(
+        select(e.c.rank, e.c.company_sentiment, e.c.built_at).where(
+            e.c.batch_id == batch_id, e.c.rank <= exposure_module.LIMIT
+        )
+    ).all()
+    if not rows:
+        return {}, None, "empty"
+    built_at = max(r.built_at for r in rows)
+    if now - built_at > exposure_module.EXPIRE_AFTER:
+        return {}, None, "expired"
+    found = exposure_module.exposures(
+        {"rank": r.rank, "company_sentiment": r.company_sentiment} for r in rows
+    )
+    return found, built_at.astimezone(timezone.utc).date(), "ok"
+
+
 def _production_publication(conn: Connection) -> tuple[int, set[str]] | None:
     """The current production publication's id and its listed tickers."""
     pub = conn.execute(
@@ -128,13 +167,18 @@ def score_record(
     publication_id: int | None,
     listed: bool,
     weights: scoring.ScoreWeights = scoring.ScoreWeights(),
+    event_exposure: exposure_module.Exposure | None = None,
+    event_exposure_as_of: date | None = None,
 ) -> dict[str, Any]:
-    """One company_scores record from a stored fundamentals row and sentiment row."""
+    """One company_scores record from a stored fundamentals row and sentiment
+    row, and the company's event exposure when the shown events list it."""
     values: dict[str, Decimal | None] = {}
     if fundamentals.get("score") is not None:
         values["fundamentals"] = fundamentals["score"]
     if sentiment is not None and sentiment.get("value") is not None:
         values["sentiment"] = scoring.normalize_sentiment(sentiment["value"])
+    if event_exposure is not None:
+        values["event_exposure"] = scoring.normalize_exposure(event_exposure.value)
     result = scoring.blend(values, weights)
     recommended = (
         result.status == "ok"
@@ -172,6 +216,10 @@ def score_record(
             record[f"{c.name}_input_as_of"] = _text(as_of(row))
             record[f"{c.name}_input_version"] = row[version]
             record[f"{c.name}_record_id"] = row["id"]
+        if c.name == "event_exposure" and c.value is not None:
+            # An average over several events: no single record to cite.
+            record["event_exposure_input_as_of"] = _text(event_exposure_as_of)
+            record["event_exposure_input_version"] = exposure_module.EXPOSURE_VERSION
     return record
 
 
@@ -195,6 +243,8 @@ def _scores_outcome(
     fundamentals_batch: int,
     sentiment_batch: int | None,
     weights: scoring.ScoreWeights,
+    events_batch: int | None = None,
+    now: datetime | None = None,
 ) -> CollectionOutcome:
     fundamentals = batch_rows(conn, FUNDAMENTALS, fundamentals_batch)
     sentiment = (
@@ -202,6 +252,13 @@ def _scores_outcome(
         if sentiment_batch is not None
         else {}
     )
+    exposures: dict[str, exposure_module.Exposure] = {}
+    exposure_as_of: date | None = None
+    exposure_status = "no_run"
+    if events_batch is not None:
+        exposures, exposure_as_of, exposure_status = read_event_exposure(
+            conn, events_batch, now or datetime.now(timezone.utc)
+        )
     publication = _production_publication(conn)
     publication_id, listed = publication if publication else (None, set())
     if publication is None:
@@ -214,6 +271,8 @@ def _scores_outcome(
             publication_id,
             row["symbol"] in listed,
             weights,
+            exposures.get(row["symbol"]),
+            exposure_as_of,
         )
         for row in sorted(fundamentals, key=lambda r: r["symbol"])
     ]
@@ -228,6 +287,12 @@ def _scores_outcome(
             "fundamental_scores_batch_id": fundamentals_batch,
             "ticker_sentiment_batch_id": sentiment_batch,
             "watchlist_publication_id": publication_id,
+            "news_events_batch_id": events_batch,
+            "event_exposure_version": exposure_module.EXPOSURE_VERSION,
+            "event_exposure_status": exposure_status,
+            "event_exposure_count": sum(
+                1 for r in records if r["event_exposure_value"] is not None
+            ),
             "universe": len(records),
             "scored": len(records) - unavailable,
             "unavailable_count": unavailable,
@@ -236,16 +301,24 @@ def _scores_outcome(
 
 
 def derive_scores(
-    engine: Engine, weights: scoring.ScoreWeights = scoring.ScoreWeights()
+    engine: Engine,
+    weights: scoring.ScoreWeights = scoring.ScoreWeights(),
+    now: datetime | None = None,
 ) -> ImportResult:
-    """Blend the latest good fundamentals and sentiment batches, then promote."""
+    """Blend the latest good fundamentals, sentiment and news events batches,
+    then promote. `now` decides whether the events have expired (tests set it)."""
     with source_lock(engine, SCORES):
         with engine.connect() as conn:
             fundamentals = latest_successful_run(conn, FUNDAMENTALS)
             sentiment = latest_successful_run(conn, SENTIMENT)
+            events = latest_successful_run(conn, EVENTS)
         dependencies = {
             source: run.batch_id
-            for source, run in ((FUNDAMENTALS, fundamentals), (SENTIMENT, sentiment))
+            for source, run in (
+                (FUNDAMENTALS, fundamentals),
+                (SENTIMENT, sentiment),
+                (EVENTS, events),
+            )
             if run is not None
         }
         run_id = begin_run(engine, SCORES, "derived", dependencies=dependencies)
@@ -262,6 +335,8 @@ def derive_scores(
                             fundamentals.batch_id,
                             sentiment.batch_id if sentiment else None,
                             weights,
+                            events.batch_id if events else None,
+                            now,
                         )
                 except Exception as exc:  # a bug here: record it, write nothing
                     outcome = CollectionOutcome.failure(

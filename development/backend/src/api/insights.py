@@ -41,10 +41,10 @@ from sqlalchemy import func, select
 from sqlalchemy.engine import Connection
 
 from src.db import models as m
+from src.services.events import exposure
 from src.services.events.grouping import RULE_VERSION, WINDOW
 
 SOURCE = "news_events"
-LIMIT = 5
 STALE_AFTER = timedelta(hours=48)
 EXPIRE_AFTER = WINDOW
 # Exactly provision_roles.API_COLUMNS (src can't import ops).
@@ -63,13 +63,8 @@ EVENT_COLUMNS = (
     "built_at",
     "company_sentiment",
 )
-# S4-02/S4-03: the average score at which coverage counts as favourable or not.
-FAVOURABLE_AT = 0.2
-UNFAVOURABLE_AT = -0.2
-# A company's average over one or two articles is one writer's wording, often a
-# market roundup's inside a larger story. Applied when serving, like the
-# thresholds, so changing it needs no rerun (decision 124).
-COMPANY_MIN_ARTICLES = 3
+# S4-02/S4-03: when a company is listed as hurt or benefiting, and how many
+# events are shown, live in exposure.py so the Confidence Score agrees (decision 124).
 EVENT_ARTICLE_COLUMNS = ("id", "news_event_id", "news_article_id", "position")
 BATCH_COLUMNS = ("id", "source", "record_count", "imported_at")
 ARTICLE_COLUMNS = ("id", "headline", "summary", "outlet", "url", "published_at")
@@ -174,23 +169,19 @@ def _companies(stored: Any, names: Mapping[str, str | None]) -> dict[str, Any]:
     """The event's hurt and benefit lists from its stored company_sentiment."""
     if not isinstance(stored, list):
         return {"status": "not_calculated", "hurt": [], "benefit": []}
-    hurt, benefit = [], []
+    hurt: list[dict[str, Any]] = []
+    benefit: list[dict[str, Any]] = []
     for item in stored:
-        score = item.get("score") if isinstance(item, Mapping) else None
-        if not isinstance(score, (int, float)) or isinstance(score, bool):
-            continue
-        if int(item.get("articles") or 0) < COMPANY_MIN_ARTICLES:
+        listed = exposure.side(item)
+        if listed is None:
             continue
         company = {
             "ticker": item["symbol"],
             "name": names.get(item["symbol"]),
             "articles": int(item["articles"]),
-            "score": float(score),
+            "score": float(item["score"]),
         }
-        if score <= UNFAVOURABLE_AT:
-            hurt.append(company)
-        elif score >= FAVOURABLE_AT:
-            benefit.append(company)
+        (hurt if listed == "hurt" else benefit).append(company)
     hurt.sort(key=lambda c: (c["score"], c["ticker"]))
     benefit.sort(key=lambda c: (-c["score"], c["ticker"]))
     return {"status": "ok", "hurt": hurt, "benefit": benefit}
@@ -214,10 +205,10 @@ def served(conn: Connection, at: datetime) -> tuple[dict[str, Any], str]:
         "as_of": None,
         "rule_version": RULE_VERSION,
         "window_days": WINDOW.days,
-        "limit": LIMIT,
-        "favourable_at": FAVOURABLE_AT,
-        "unfavourable_at": UNFAVOURABLE_AT,
-        "company_min_articles": COMPANY_MIN_ARTICLES,
+        "limit": exposure.LIMIT,
+        "favourable_at": exposure.FAVOURABLE_AT,
+        "unfavourable_at": exposure.UNFAVOURABLE_AT,
+        "company_min_articles": exposure.COMPANY_MIN_ARTICLES,
         "stale": False,
         "events": [],
     }
@@ -227,7 +218,7 @@ def served(conn: Connection, at: datetime) -> tuple[dict[str, Any], str]:
     e, ea, a = m.news_events, m.news_event_articles, m.news_articles
     rows = conn.execute(
         select(*(e.c[name] for name in EVENT_COLUMNS))
-        .where(e.c.batch_id == batch.id, e.c.rank <= LIMIT)
+        .where(e.c.batch_id == batch.id, e.c.rank <= exposure.LIMIT)
         .order_by(e.c.rank)
     ).all()
     built_at = rows[0].built_at if rows else batch.imported_at
@@ -299,5 +290,5 @@ def served(conn: Connection, at: datetime) -> tuple[dict[str, Any], str]:
             "rule_version": rows[0].rule_version if rows else RULE_VERSION,
             "events": events,
         },
-        f'"v1-events-{batch.id}-{"stale" if stale else "fresh"}-min{COMPANY_MIN_ARTICLES}"',
+        f'"v1-events-{batch.id}-{"stale" if stale else "fresh"}-min{exposure.COMPANY_MIN_ARTICLES}"',
     )
