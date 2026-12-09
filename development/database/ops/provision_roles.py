@@ -45,6 +45,7 @@ IMMUTABLE += ("ticker_sentiment", "company_scores", "score_explanations")
 MUTABLE += ("current_scores",)
 IMMUTABLE += ("social_posts", "article_sentiment", "news_publishers")  # S1-05
 IMMUTABLE += ("daily_prices",)  # S3-01 price snapshots
+IMMUTABLE += ("fair_values",)  # fair value ranges (0032)
 # JOB-7 / AC 4 article-scoring retry state: the scorer bumps attempts on each failure
 # and deletes the row once the article is scored, so the importer also needs DELETE.
 MUTABLE += ("article_scoring_attempts",)
@@ -91,6 +92,11 @@ API_COLUMNS = {
     "news_event_articles": ("id", "news_event_id", "news_article_id", "position"),
     # S4-01 AC4/AC5: which events batch is newest, even one with no event; never payload or content_hash.
     "source_batches": ("id", "source", "record_count", "imported_at"),
+    # fair value (0032): the range and every input behind it; nothing else is stored.
+    "fair_values": ("id", "batch_id", "security_id", "fiscal_year_end", "status", "unavailable_reason", "method",
+                    "low", "base", "high", "currency", "revenue", "fcf_margin", "free_cash_flow",
+                    "stock_based_compensation", "growth_rate", "cash", "debt", "book_value_per_share",
+                    "return_on_equity", "shares", "share_basis", "assumed_zero", "model_version"),
 }
 # What the S1-12 summary job (importer) may write on company_profiles.
 SUMMARY_COLUMNS = ("summary", "summary_grade", "summary_status", "summary_source_name",

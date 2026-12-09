@@ -22,7 +22,7 @@ import math
 import re
 from datetime import date, datetime
 from decimal import ROUND_HALF_EVEN, Decimal, InvalidOperation
-from typing import Any, Callable, ClassVar, Dict, List, Optional, Tuple
+from typing import Any, Callable, ClassVar, Dict, List, Literal, Optional, Tuple
 from urllib.parse import parse_qsl, urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -699,6 +699,18 @@ _LINE_ITEMS = frozenset(
         "equity",
         "diluted_shares",
         "noninterest_expense",
+        # fair value (migration 0032)
+        "capex",
+        "cash",
+        "capitalized_software",
+        "stock_based_compensation",
+        "short_term_investments",
+        "debt_current",
+        "long_term_debt_current",
+        "short_term_borrowings",
+        "preferred_equity",
+        "net_income_common",
+        "shares_outstanding",
     }
 )
 _MISSING_CODES = frozenset({"no_revenue", "not_enough_data", "insufficient_history"})
@@ -1465,3 +1477,108 @@ class NewsEvent(GlobalRecord):
 
 
 RECORD_MODELS.update(news_events=NewsEvent)
+
+
+# ── fair value (src/services/fair_value) ─────────────────
+
+_FAIR_VALUE_REASONS = frozenset(
+    {
+        "foreign_filer",
+        "non_usd_reporting",
+        "no_operating_cash_flow",
+        "no_capex",
+        "no_shares",
+        "insufficient_history",
+        "negative_free_cash_flow",
+        "negative_equity_value",
+        "low_return_on_equity",
+    }
+)
+_FAIR_VALUE_ASSUMED_ZERO = frozenset({"cash", "debt", "stock_based_compensation"})
+_FAIR_VALUE_METHODS = frozenset({"dcf", "book_value"})
+Money = Annotated[Optional[Decimal], BeforeValidator(_signed_decimal(2, 24))]
+PerShare = Annotated[Optional[Decimal], BeforeValidator(_signed_decimal(6, 20))]
+
+
+class FairValue(SourceRecord):
+    """Derived: one security's fair value range under one model_version.
+
+    `value_currency` is stored in the `currency` column. It is deliberately not
+    SourceRecord.currency, which the importer writes to securities.currency.
+    """
+
+    DB_COLUMNS = (
+        "fiscal_year_end",
+        "status",
+        "unavailable_reason",
+        "method",
+        "low",
+        "base",
+        "high",
+        "revenue",
+        "fcf_margin",
+        "free_cash_flow",
+        "stock_based_compensation",
+        "growth_rate",
+        "cash",
+        "debt",
+        "book_value_per_share",
+        "return_on_equity",
+        "shares",
+        "share_basis",
+        "assumed_zero",
+        "model_version",
+    )
+
+    fiscal_year_end: OptionalDate = None
+    status: str
+    unavailable_reason: Optional[str] = None
+    method: Optional[str] = None
+    low: OptionalPrice = None
+    base: OptionalPrice = None
+    high: OptionalPrice = None
+    value_currency: Optional[str] = None
+    revenue: Money = None
+    fcf_margin: SignedRatio = None
+    free_cash_flow: Money = None
+    stock_based_compensation: Money = None
+    growth_rate: SignedRatio = None
+    cash: Money = None
+    debt: Money = None
+    book_value_per_share: PerShare = None
+    return_on_equity: SignedRatio = None
+    shares: Money = None
+    share_basis: Optional[Literal["current", "diluted"]] = None
+    assumed_zero: List[str] = Field(default_factory=list)
+    model_version: Annotated[str, BeforeValidator(_text_validator(32, required=True))]
+
+    @model_validator(mode="after")
+    def _consistent(self) -> "FairValue":
+        if not set(self.assumed_zero) <= _FAIR_VALUE_ASSUMED_ZERO:
+            raise ValueError("unknown assumed_zero item")
+        if self.status == "ok":
+            low, base, high = self.low, self.base, self.high
+            if self.unavailable_reason is not None:
+                raise ValueError("an ok fair value has no reason")
+            if self.method not in _FAIR_VALUE_METHODS:
+                raise ValueError("unknown fair value method")
+            if self.value_currency != "USD":
+                raise ValueError("an ok fair value is in USD")
+            if low is None or base is None or high is None or not low <= base <= high:
+                raise ValueError("an ok fair value needs an ordered range")
+        elif self.status == "unavailable":
+            if self.unavailable_reason not in _FAIR_VALUE_REASONS:
+                raise ValueError("unknown fair value reason")
+            values = (self.method, self.low, self.base, self.high, self.value_currency)
+            if any(v is not None for v in values):
+                raise ValueError("an unavailable fair value has no range")
+        else:
+            raise ValueError("unknown fair value status")
+        return self
+
+    def db_values(self) -> Dict[str, Any]:
+        return {**super().db_values(), "currency": self.value_currency}
+
+
+RECORD_MODELS.update(fair_values=FairValue)
+ONE_ROW_PER_SECURITY = ONE_ROW_PER_SECURITY | {"fair_values"}

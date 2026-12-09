@@ -253,3 +253,20 @@ ENVELOPE_KEYS.update(
         "events_listed",
     ),
 )
+
+# Fair value (derived from fundamentals): the rule's assumptions and counts.
+ENVELOPE_KEYS.update(
+    fair_values=(
+        "model_version",
+        "years",
+        "terminal_growth",
+        "growth_cap",
+        "margin_years",
+        "roe_years",
+        "scenarios",
+        "input_batch_id",
+        "universe",
+        "valued",
+        "unavailable_count",
+    ),
+)

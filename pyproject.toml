@@ -106,6 +106,7 @@ files = [
     "development/backend/src/services/credibility",
     "development/backend/src/services/events",
     "development/backend/src/services/prices",
+    "development/backend/src/services/fair_value",
     # Decision 29: the read API, the dashboard adapters and the integrated app;
     # #22's accounts, supabase_auth and account_models get typed in a follow-up.
     "development/backend/src/api/__init__.py",
@@ -116,6 +117,7 @@ files = [
     "development/backend/src/api/financials.py",
     "development/backend/src/api/insights.py",
     "development/backend/src/api/price.py",
+    "development/backend/src/api/fair_value.py",
     "development/backend/src/api/market_status.py",
     "development/backend/src/api/rate_limit.py",
     "development/backend/src/api/read.py",

@@ -200,6 +200,7 @@ SOURCE_LOCK_KEYS = {
     "article_sentiment": 170025,
     "daily_prices": 170026,
     "news_events": 170027,
+    "fair_values": 170028,
     "pipeline": 170098,
 }
 
