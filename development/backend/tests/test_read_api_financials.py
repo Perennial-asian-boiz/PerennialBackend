@@ -4,8 +4,8 @@ Spec: Bryan's S2-04 brief (decision 113) and its follow-up (net_margin, the
 fixture, "source").
 
 Pinned:
-* The years: every fiscal year in the security's newest fundamentals batch,
-  newest first, with that batch's id. Served as the perennial_api login, reading
+* The years: each fiscal year in the security's newest fundamentals batch that
+  holds one of the five served figures, newest first, with that batch's id. Served as the perennial_api login, reading
   only fundamentals' nine granted columns (never concept or row_number).
 * Per year: revenue, net_income, long_term_debt, equity and operating_cash_flow,
   each {value, unit} or null; form and filed from the year's latest filed row.
@@ -138,6 +138,22 @@ def test_the_cover_page_share_count_is_not_a_fiscal_year(engine, api):  # noqa: 
     years = get(api, "ZZCV").json()["years"]
     assert [y["fiscal_year_end"] for y in years] == ["2025-12-31", "2024-12-31"]
     assert years[0]["revenue_growth"] == 0.1
+
+
+@pytest.mark.db
+def test_a_year_with_none_of_the_served_figures_is_left_out(engine, api):  # noqa: F811
+    # The fair value inputs reach further back than the served figures: such a
+    # year would be an empty row, and between two years it would hide the growth.
+    rows = [
+        ("2025-12-31", "revenue", 1100, "USD", "10-K", "2026-02-20"),
+        ("2024-12-31", "revenue", 1000, "USD", "10-K", "2025-02-20"),
+        ("2023-12-31", "gross_profit", 400, "USD", "10-K", "2024-02-20"),
+        ("2022-12-31", "cost_of_revenue", 500, "USD", "10-K", "2023-02-20"),
+    ]
+    stored(engine, "ZZEY", rows)
+    body = get(api, "ZZEY").json()
+    assert body["status"] == "ok"
+    assert [y["fiscal_year_end"] for y in body["years"]] == ["2025-12-31", "2024-12-31"]
 
 
 @pytest.mark.db

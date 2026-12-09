@@ -1,7 +1,10 @@
 """S2-04: a security's yearly SEC EDGAR figures, for GET /v1/securities/{symbol}/financials.
 
-Serves every fiscal year in the security's newest fundamentals batch, newest
-first. Only successful imports store rows, so that batch is the latest good data.
+Serves each fiscal year in the security's newest fundamentals batch that holds
+at least one of the five served figures, newest first. A year holding only other
+line items (the fair value model's inputs, say) would be an empty row, so it is
+left out. Only successful imports store rows, so that batch is the latest good
+data.
 The route reads only the nine fundamentals columns perennial_api is granted
 (decision 113), never concept or row_number.
 
@@ -151,7 +154,11 @@ def served(conn: Connection, security_id: int) -> tuple[dict[str, Any], str]:
         else "revenue"
     )
     revenue = figures.get(basis, {})
-    ends = sorted(filings, reverse=True)
+    shown = (basis, *(name for name in SERVED_ITEMS if name != "revenue"))
+    ends = sorted(
+        (end for end in filings if any(end in figures.get(n, {}) for n in shown)),
+        reverse=True,
+    )
     years = []
     for i, end in enumerate(ends):
         prior = ends[i + 1] if i + 1 < len(ends) else None
