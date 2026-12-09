@@ -183,15 +183,20 @@ python -m src.pipeline.scheduler --once --job daily    # 18:00, needs the scorer
 ### The score chain (`--job daily`)
 
 `--job daily` runs the Confidence Score's jobs one after another, each starting
-when the one before has ended:
+when the one before has ended. A step that fails holds back only the steps that
+read what it stores; every other step still runs:
 
-| Step | Needs | If it fails |
+| Step | Reads | If it fails |
 |---|---|---|
-| `prices` | `FINNHUB_API_KEY` | Logged; the chain carries on. It starts no run while the market is open. |
-| `fundamentals` | `SEC_USER_AGENT` | The chain stops and fails. |
-| `fair_values` | the fundamentals just stored | Logged; the chain carries on. |
-| `sentiment` | `FINNHUB_API_KEY`, the scorer | The chain stops and fails. Its last step is the news events job (S4-01). |
-| `scores` | the three above | The chain fails. |
+| `prices` | nothing (`FINNHUB_API_KEY`) | Logged; nothing else is affected. It starts no run while the market is open. |
+| `fundamentals` | nothing (`SEC_USER_AGENT`) | `fair_values` and `scores` are skipped. `sentiment` still runs. The chain fails. |
+| `fair_values` | `fundamentals` | Logged; nothing else is affected. |
+| `sentiment` | nothing (`FINNHUB_API_KEY`, the scorer) | `scores` is skipped. The chain fails. Its last step is the news events job (S4-01). |
+| `scores` | `fundamentals`, `sentiment` | The chain fails. |
+
+So an SEC outage doesn't cost the day's Sentiment Pulse and Insights events, and
+a failed sentiment run doesn't cost the day's filings and fair values. A skipped
+step keeps the site on its previous batch.
 
 - **Why chained:** the scores combine the newest fundamentals, sentiment and
   events batches (decision 127). Started by the clock, a slow sentiment run
@@ -201,10 +206,11 @@ when the one before has ended:
   isn't chained to the pipeline: if that run is late or fails, the chain uses
   the previous publication's companies.
 - **Exit code:** 0 only when `fundamentals`, `sentiment` and `scores` all
-  exited 0. A failed chain, or a step skipped because another run holds its
+  exited 0; a skipped one counts as failed. A failed chain, or a step skipped because another run holds its
   lock, exits 1 under `--once` and is a failed job in the daemon, so it alerts
-  like a failed pipeline run. The log names the step: `daily stopped at
-  step=<job>`.
+  like a failed pipeline run. The log names each step (`daily step=<job>
+  status=failed`, or `status=skipped needs=<steps>`) and ends with `daily run
+  failed steps=<the required steps that didn't succeed>`.
 - **Each job still runs alone** (`--job fundamentals`, `--job scores`, ...), to
   rerun one step by hand.
 
