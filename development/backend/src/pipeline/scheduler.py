@@ -10,9 +10,17 @@ Production (roadmap M3): a platform scheduler runs one job per invocation,
     python -m src.pipeline.scheduler --once --job prices
     python -m src.pipeline.scheduler --once --job events
     python -m src.pipeline.scheduler --once --job fair_values
+    python -m src.pipeline.scheduler --once --job daily   # the score chain
 
-at 09:00 America/Los_Angeles (pipeline), 09:30 (GDELT) and 09:45 (sentiment,
-whose last step is the events job) on trading days. The exit code is the success
+at 09:00 America/Los_Angeles (pipeline), 09:30 (GDELT) and 18:00 (daily) on
+trading days. `--job daily` runs the Confidence Score's jobs one after another
+(DAILY_STEPS): prices, fundamentals, fair_values, sentiment (whose last step is
+the events job), then scores. Each step starts when the one before has ended, so
+the scores never combine an older sentiment or events batch than the run made.
+A failed required step stops the chain and fails it; prices and fair_values feed
+nothing later, so their failure is logged and the chain carries on. It runs
+after the US close because the prices job starts no run while the market is
+open. The exit code is the success
 signal: 0 when the job completed, 1 otherwise, including when another run
 already holds the pipeline lock, so a skipped overlapping run alerts instead of
 passing as success. Missed runs and missed publications are reported by
@@ -84,27 +92,60 @@ def run_full_pipeline(settings: Settings | None = None) -> int | None:
     return None
 
 
-class SentimentRunFailed(RuntimeError):
+# The Confidence Score's jobs in the order they feed each other: (job, required).
+# A required step that fails stops the chain. prices and fair_values feed no
+# later step: prices also exits 1 with no run while the market is open.
+DAILY_STEPS: tuple[tuple[str, bool], ...] = (
+    ("prices", False),
+    ("fundamentals", True),
+    ("fair_values", False),
+    ("sentiment", True),  # its last step is the events job
+    ("scores", True),  # reads the fundamentals, sentiment and events just stored
+)
+
+
+class DailyRunFailed(RuntimeError):
     """Safe failure passed to scheduler executors and their event listeners."""
 
     def __init__(self) -> None:
-        super().__init__("sentiment run failed")
+        super().__init__("daily run failed")
 
 
-def run_sentiment_job(settings: Settings | None = None) -> None:
-    """The daemon's daily sentiment run; its last step is the events job.
+def run_daily(settings: Settings | None = None) -> int:
+    """Run DAILY_STEPS in order; 0 only when every required step exited 0.
 
-    The job logs its own failure and returns an exit code. A non-zero code
-    (including a run skipped because another holds the lock) is raised here,
-    outside any handler, so the scheduler records a failed job like the
-    pipeline's instead of a success.
+    Each step logs its own failure. A step that raises is logged by type only
+    and counts as failed, so one step can't take the rest down unreported.
     """
-    if run_once("sentiment", settings) != 0:
-        raise SentimentRunFailed()
+    for job, required in DAILY_STEPS:
+        try:
+            code = run_once(job, settings)
+        except Exception as exc:
+            logger.error("daily step=%s raised: %s", job, describe_exception(exc))
+            code = 1
+        if code == 0:
+            logger.info("daily step=%s status=succeeded", job)
+        elif required:
+            logger.error("daily stopped at step=%s exit=%s", job, code)
+            return 1
+        else:
+            logger.warning(
+                "daily step=%s exit=%s; not required, carrying on", job, code
+            )
+    return 0
+
+
+def run_daily_job(settings: Settings | None = None) -> None:
+    """The daemon's daily chain: a failed or skipped required step is a failed
+    job, raised outside any handler like the pipeline's."""
+    if run_daily(settings) != 0:
+        raise DailyRunFailed()
 
 
 def run_once(job: str = "pipeline", settings: Settings | None = None) -> int:
     """Run one scheduled job and return its process exit code."""
+    if job == "daily":
+        return run_daily(settings)
     if job == "pipeline":
         try:
             publication_id = run_full_pipeline(settings)
@@ -206,12 +247,13 @@ def main() -> None:
         coalesce=True,
         misfire_grace_time=3600,
     )
-    # After the pipeline, so the news is collected for the day's publication.
-    # Sentiment's last step is the events job (S4-01), so this schedules both.
+    # The score chain (DAILY_STEPS), after the US close so the prices step has a
+    # close to store, and after the pipeline so it reads the day's publication.
+    # It includes sentiment, whose last step is the events job (S4-01).
     scheduler.add_job(
-        partial(run_sentiment_job, settings),
-        CronTrigger(hour=9, minute=45, timezone="America/Los_Angeles"),
-        id="sentiment_daily",
+        partial(run_daily_job, settings),
+        CronTrigger(hour=18, minute=0, timezone="America/Los_Angeles"),
+        id="score_chain_daily",
         replace_existing=True,
         max_instances=1,
         coalesce=True,
@@ -247,6 +289,7 @@ if __name__ == "__main__":
                 "prices",
                 "events",
                 "fair_values",
+                "daily",
             ),
             default="pipeline",
         )
