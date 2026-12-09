@@ -12,7 +12,8 @@ score (S2-02 AC2).
 DECISIONS rule 2 (sentiment moves the score by less than 15 points) holds by
 construction in score-v1: fundamentals are mandatory, so sentiment's largest
 effective weight is 0.2941, a swing of at most 14.7 from neutral. There is no
-cap code; revisit when event exposure arrives.
+cap code. Event exposure (exposure-v1) only lowers sentiment's effective weight
+when present (0.25), so the rule still holds.
 """
 
 from dataclasses import dataclass
@@ -86,6 +87,15 @@ def normalize_sentiment(value: Decimal) -> Decimal:
     value = _decimal(value, "sentiment")
     if not -1 <= value <= 1:
         raise ValueError("sentiment must be between -1 and 1")
+    return _quantize((value + 1) * 50, SCORE_PLACES)
+
+
+def normalize_exposure(value: Decimal) -> Decimal:
+    """Event exposure in [-1, 1] on 0-100, the same way as sentiment (rule 1):
+    (value + 1) x 50, to 0.1. -0.2 is 40.0 and +0.2 is 60.0."""
+    value = _decimal(value, "event exposure")
+    if not -1 <= value <= 1:
+        raise ValueError("event exposure must be between -1 and 1")
     return _quantize((value + 1) * 50, SCORE_PLACES)
 
 

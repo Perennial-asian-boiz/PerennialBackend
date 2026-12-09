@@ -189,7 +189,7 @@ def test_more_hand_calculations(fundamentals, sentiment, contributions, score):
 
 
 def test_every_present_component_redistributes_over_the_present_weights():
-    """Event exposure is always missing in score-v1's job, but the rule is general."""
+    """Any missing component's weight is spread over the present ones."""
     result = blend(D("80.0"), D("60.0"), D("40.0"))
     assert list(result.missing) == []
     assert parts(result) == {
